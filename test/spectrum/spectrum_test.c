@@ -421,6 +421,50 @@ static void tapes(const char *games)
     printf(", as samples (%d KB) in %d\n", bytes / 1024, n = loads(other, body + bytes, true, true, 3000));
     check("samples (15h)", n > 0, 1);
 
+    // Another part after it, as for a game's next level: not a sound of that until it is asked for
+    memcpy(image + size, image, size);
+    check("two parts, at real speed", loads(image, 2 * size, false, false, 3000) > 900, 1);
+    heard_n = 0;
+    frames(199);
+    int loudest = 0;
+    for (int i = 4800; i < heard_n; i++) if (abs(heard[i]) > loudest) loudest = abs(heard[i]);
+    check("  quiet after the first", loudest < 400, 1);     // a tone would be 750
+    check("  stopped", s.tape_on, 0);
+    check("  right before the second", tape.phase == TAPE_IDLE && tape.at == (uint32_t)size, 1);
+    spectrum_reset(&s);
+    tape.at = size;                                           // reset has rewound it
+    s.typing = 1;
+    int i = 0;
+    while (++i < 3000 && !(s.cpu.pc.w >= 0x8005 && s.cpu.pc.w <= 0x8007)) { memset(s.keys, 0, 8); spectrum_frame(&s, NULL); }
+    check("  the second loads too", i < 3000 && tape.at == 2 * (uint32_t)size, 1);
+
+    // Who starts the tape: loaders of their own, and not games that wait for a key
+    static const struct { const char *what; const char *code; int n, starts; } readers[] = {
+        // loop: LD A,row; IN A,(FEh); INC B; JR loop
+        { "a loader that counts in B", "\xf3\x3e\x7f\xdb\xfe\x04\x18\xf9", 8, 1 },
+        { "one with all rows", "\xf3\x3e\xff\xdb\xfe\x04\x18\xf9", 8, 1 },
+        { "one that does not count", "\xf3\x3e\x7f\xdb\xfe\xe6\x40\x18\xf8", 9, 1 },
+        { "one that turns the bit into the carry", "\xf3\x3e\x7f\xdb\xfe\x07\x07\x18\xf8", 9, 1 },
+        { "waiting for N, always looking", "\xf3\x3e\x7f\xdb\xfe\xcb\x5f\x18\xf8", 9, 0 },
+        { "waiting for 1-5", "\xf3\x3e\xf7\xdb\xfe\x04\x18\xf9", 8, 0 },
+        // Daley Thompson's Decathlon: 150 looks in a row at 1-5, then something else for some frames
+        { "Decathlon's menu", "\xfb\x06\x96\x3e\xf7\xdb\xfe\xe6\x1f\x10\xf8\x76\x76\x76\x18\xf1", 16, 0 },
+        { "the same with SPACE", "\xfb\x06\x96\x3e\x7f\xdb\xfe\xe6\x1f\x10\xf8\x76\x76\x76\x18\xf1", 16, 0 },
+    };
+    tape_open(&tape, image, size, false);
+    for (unsigned i = 0; i < sizeof readers / sizeof *readers; i++) {
+        code(0x8000, readers[i].code, readers[i].n, 0);
+        s.cpu.im = 1;
+        s.cpu.iy.w = 0x5c3a;
+        tape_rewind(&tape);
+        s.tape = &tape;
+        frames(100);
+        check(readers[i].what, s.tape_on, readers[i].starts);
+        s.tape_on = true;                                     // and if it is on already
+        frames(100);
+        check("  still on", s.tape_on, readers[i].starts);
+    }
+
     // Errors: the ROM must find them itself
     image[size - 100] ^= 1;
     check("a wrong byte, fast", loads(image, size, false, true, 400), 0);

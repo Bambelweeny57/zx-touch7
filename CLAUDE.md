@@ -121,6 +121,10 @@ PowerShell. Tell the user before every upload.
   generalized data (19h) blocks. `tape_open` checks the whole file first.
 - Choosing a tape resets the Spectrum and types LOAD "" (`spectrum_load_tape`). It plays when something reads the
   EAR port like a loader (`listen`), and stops after 60 frames of quiet, so there are no Play / Stop buttons.
+  Reads of a single key row other than SPACE's do not count: Decathlon's menu polls 1-5 in a loader-like loop.
+  Without counting in B, the program must also test bit 6 (`tests_ear`). The log says when it plays and stops.
+- A `.tap` has no stop marks: after a pause the tape stops if nothing is listening (`rested`), so the next part (Decathlon day 2)
+  is not heard. `.tzx` marks: 20h with 0 always stops; 2Ah "stop if 48K" stops too, and must not on the 128K.
 - Setting "Tape speed": Fast (default; user agreed 2026-12-26) or Real. Fast: when the ROM's LD-BYTES does its first
   IN (PC = 0564h) a standard block is loaded at once (`load_bytes`; the ROM is not changed), and other blocks play
   with frames skipped (`skip_frames` in `src/main.c`).
@@ -168,6 +172,9 @@ must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved o
 - [x] Tapes from SD (.tap / .tzx)
 - [x] On-screen joystick
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
+- [ ] Auto fire, to be done with the 128K (user, 2026-12-26): while it is on, holding FIRE repeats it a chosen number of times
+  a second, like a joystick with a 555 timer. One setting is enough: "Auto fire" Off or the speed. Time it in
+  the Spectrum's frames (on and off for whole frames, so 25 / n a second) and for every joystick type.
 
 ## Folders
 - `images/`: the user's photos for Claude to look at. Git-ignored (location data).

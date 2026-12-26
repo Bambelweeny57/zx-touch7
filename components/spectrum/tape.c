@@ -43,7 +43,7 @@ void tape_rewind(tape_t *t)
     t->phase = TAPE_IDLE;
     t->loops = 0;
     t->call_at = 0;
-    t->level = false;
+    t->level = t->rested = false;
 }
 
 bool tape_at_end(const tape_t *t) { return t->phase == TAPE_IDLE && t->at >= t->size; }
@@ -224,6 +224,7 @@ int32_t tape_next(tape_t *t)
                 if (!past_bit(t)) { t->phase = TAPE_PAUSE; break; }
             } while ((t->b.data[t->byte] >> t->bit & 1) == level && length < 1000000);
             t->level = level;
+            t->rested = false;
             return length;
         }
         case TAPE_PAUSE:                    // a last edge, and after a millisecond the signal goes low
@@ -235,9 +236,11 @@ int32_t tape_next(tape_t *t)
             t->phase = TAPE_IDLE;
             t->level = false;
             if (t->b.pause_ms < 2) continue;
+            t->rested = true;
             return (t->b.pause_ms - 1) * MS;
         }
         if (!length) continue;
+        t->rested = false;
         t->level = !t->level;
         return length;
     }

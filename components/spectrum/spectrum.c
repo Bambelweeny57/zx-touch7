@@ -98,7 +98,7 @@ static void sound(spectrum_t *s, int32_t t)
 static void tape_start(spectrum_t *s, int32_t t)
 {
     if (tape_at_end(s->tape)) tape_rewind(s->tape);
-    s->listen_quiet = s->listen_busy = s->listen_hits = 0;
+    s->listen_quiet = s->listen_busy = s->listen_counts = 0;
     s->tape_on = true;
     s->tape_t = t;
 }
@@ -108,34 +108,59 @@ static void tape_run(spectrum_t *s, int32_t t)
 {
     while (s->tape_on && s->tape_t <= t) {
         sound(s, s->tape_t);                        // so far at the level it had
+        // A .tap cannot say where to stop: do so after a pause, if nothing is waiting for the next block
+        if (s->tape->rested && s->tape->phase == TAPE_IDLE && s->listen_quiet > 10) {
+            s->tape_on = false;
+            return;
+        }
         int32_t length = tape_next(s->tape);
         if (length) s->tape_t += length;
         else s->tape_on = false;
     }
 }
 
-// Is this read of the ULA's port, at time t, by a loader? They read it in a tight loop and count in B
+// Is this read of the ULA's port, at time t, by a loader? They read it in a tight loop and count in B.
+// Games do that too, to wait for a key: but they look at the row of that key. A loader has no use for the
+// keys, or only for SPACE (row 7fh), to stop
 static void listen(spectrum_t *s, uint16_t a, int32_t t)
 {
-    const uint8_t step = s->cpu.bc.b.h - s->listen_b;
-    const bool hit = t - s->listen_t < 500 && (step == 1 || step == 0xff);
-    s->listen_hits = hit ? s->listen_hits + 1 : 0;
+    const uint8_t rows = ~(a >> 8), step = s->cpu.bc.b.h - s->listen_b;
+    if (rows && !(rows & (rows - 1)) && rows != 0x80) return;
+    s->listen_reads++;
+    s->listen_hits += t - s->listen_t < 500 && (step == 1 || step == 0xff);
     s->listen_t = t;
     s->listen_b = s->cpu.bc.b.h;
-    if (a >> 8 == 0x7f) s->listen_reads++;
-    if (!s->tape_on && s->listen_hits >= 20) tape_start(s, t);
+    s->listen_pc = s->cpu.pc.w;
+}
+
+// Does the program at a, just after a read, look at bit 6, the tape's? Keys are in bits 0-4
+static bool tests_ear(const spectrum_t *s, uint16_t a)
+{
+    int turns = 0;
+    for (int i = 0; i < 8; i++, a++) {
+        const uint16_t next = a + 1;
+        const uint8_t op = a < 0x4000 ? s->rom[a] : s->ram[a - 0x4000];
+        const uint8_t arg = next < 0x4000 ? s->rom[next] : s->ram[next - 0x4000];
+        if (op == 0xe6) return (arg & 0x60) && !(arg & 0x0f);       // AND 40h, or 20h after RRA
+        if (op == 0xcb) return arg == 0x77 || arg == 0x6f;          // BIT 6,A, or BIT 5,A
+        if (op == 0x07 || op == 0x17 || op == 0x87) turns++;        // RLCA, RLA, ADD A,A: into the carry
+        if (turns == 2) return true;
+    }
+    return false;
 }
 
 // At the end of a frame
 static void listen_frame(spectrum_t *s)
 {
-    s->listen_quiet = s->listen_reads < 100 && s->listen_hits < 20 ? s->listen_quiet + 1 : 0;
+    const bool ear = tests_ear(s, s->listen_pc);
+    s->listen_quiet = s->listen_reads < 250 || (s->listen_hits < 50 && !ear) ? s->listen_quiet + 1 : 0;
     s->listen_busy = s->listen_reads > 600 ? s->listen_busy + 1 : 0;
-    s->listen_reads = 0;
+    s->listen_counts = s->listen_hits > 400 ? s->listen_counts + 1 : 0;
+    s->listen_reads = s->listen_hits = 0;
     // Longer than the ROM's own wait of a second after the first edge
     if (s->tape_on && s->listen_quiet > 60) s->tape_on = false;
-    // Loaders that do not count in B, but only keep on reading
-    else if (!s->tape_on && s->listen_busy > 25) tape_start(s, SPECTRUM_FRAME_T);
+    // It goes on for frames, unlike a look at the keys. Loaders that do not count in B take longer to tell
+    else if (!s->tape_on && (s->listen_counts >= 3 || (s->listen_busy > 25 && ear))) tape_start(s, SPECTRUM_FRAME_T);
 }
 
 // The ROM's LD-BYTES has begun (its first IN is at 0562h): do all of it at once. IX is the address, DE

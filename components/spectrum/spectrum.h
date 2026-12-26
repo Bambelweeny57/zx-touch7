@@ -47,8 +47,9 @@ typedef struct {
     int32_t tape_t;                     // when the signal's present stretch ends
     int32_t listen_t;                   // the last read of the ULA's port, and B then
     uint8_t listen_b;
-    int listen_hits, listen_reads;      // reads like a loader's in a row, and all reads in this frame
-    int listen_quiet, listen_busy;      // frames in a row with few reads, and with many
+    uint16_t listen_pc;                 // and what follows it in the program
+    int listen_reads, listen_hits;      // reads in this frame, and those that count in B like a loader
+    int listen_quiet, listen_busy, listen_counts;   // frames in a row with few reads, many, and many that count
     int typing;                         // frames since a reset that LOAD "" is to be typed after; 0: no
     int32_t sound_in, sound_out;        // filter: the last sample before and after it
 } spectrum_t;
