@@ -9,6 +9,7 @@
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_timer.h"
+#include "esp32s3/rom/cache.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
@@ -27,12 +28,19 @@
 
 #define BOUNCE_LINES 10             // even, and must divide LCD_H; two such buffers in internal RAM
 
+#define SLIDER_GAP_LINES 20         // Spectrum lines of bottom border that go under the slider
+
 static const char *TAG = "display";
 static const uint32_t *volatile next_screen;    // to show from the next refresh
 static const uint32_t *shown;                   // being shown
 static TaskHandle_t volatile waiter;            // in display_show
 static uint32_t two_pixels[256][2];             // a byte of screen (2 pixels) as 4 LCD pixels
 static uint32_t draw_cycles;
+static const uint16_t *slider;
+static int slider_height;
+static volatile int next_slide;                 // LCD lines of it to show from the next refresh
+static int slide_top = LCD_H;                   // in this refresh: the LCD line it starts at
+static int picture_up;                          // and how far up the Spectrum's picture is, in its lines
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static display_stats_t stats = { .min_us = UINT32_MAX };
 
@@ -60,9 +68,16 @@ static bool IRAM_ATTR on_bounce_empty(esp_lcd_panel_handle_t panel, void *buf, i
         shown = next_screen;
         if (waiter) vTaskNotifyGiveFromISR(waiter, &woken);
     }
-    const uint8_t *in = (const uint8_t *)(shown + pos / LCD_W / 2 * SCREEN_LINE_WORDS);
+    if (pos == 0) {
+        slide_top = LCD_H - next_slide;
+        // All the way up, 4 lines of the bottom border stay in view under the picture
+        picture_up = next_slide ? (next_slide / 2 - (SLIDER_GAP_LINES * next_slide / slider_height)) : 0;
+    }
+    int y = pos / LCD_W;
+    const int end = y + bytes / (LCD_W * 2);
+    const uint8_t *in = (const uint8_t *)(shown + (y / 2 + picture_up) * SCREEN_LINE_WORDS);
     uint32_t *out = buf;
-    for (int left = bytes; left > 0; left -= 2 * LCD_W * 2) {
+    for (; y < end && y < slide_top; y += 2) {
         for (int i = 0; i < SCREEN_W / 2; i++) {
             const uint32_t *p = two_pixels[*in++];
             *out++ = p[0];
@@ -70,6 +85,13 @@ static bool IRAM_ATTR on_bounce_empty(esp_lcd_panel_handle_t panel, void *buf, i
         }
         memcpy(out, out - LCD_W / 2, LCD_W * 2);
         out += LCD_W / 2;
+    }
+    if (y < end) memcpy(out, slider + (y - slide_top) * LCD_W, (end - y) * LCD_W * 2);
+    if (end < LCD_H && end + BOUNCE_LINES > slide_top) {
+        // Have the cache fetch the next lines from PSRAM meanwhile
+        int from = end > slide_top ? end : slide_top;
+        Cache_Start_DCache_Preload((uint32_t)(slider + (from - slide_top) * LCD_W),
+                                   (end + BOUNCE_LINES - from) * LCD_W * 2, 0);
     }
     draw_cycles += esp_cpu_get_cycle_count() - start;
     return woken == pdTRUE;
@@ -134,6 +156,14 @@ void display_show(const uint32_t *screen)
     next_screen = screen;
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
+
+void display_set_slider(const uint16_t *image, int height)
+{
+    slider = image;
+    slider_height = height;
+}
+
+void display_slide(int lines) { next_slide = slider ? lines & ~1 : 0; }
 
 float display_nominal_hz(void) { return (float)PCLK_HZ / (H_TOTAL * V_TOTAL); }
 

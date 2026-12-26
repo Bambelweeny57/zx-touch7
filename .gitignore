@@ -29,3 +29,4 @@ managed_components/
 /test/z80/data/
 /test/z80/build/
 /test/spectrum/build/
+/test/keyboard/build/

@@ -81,12 +81,21 @@ PowerShell. Tell the user before every upload.
 - `display_show` waits for the LCD to take the screen: that is what keeps the 50.080 Hz.
 - Not checked against real hardware or timing test programs yet: floating bus and border positions.
 
+## Touch keyboard
+- `src/keyboard.c`: fingers to key matrix, plain C; `test/keyboard/run.py` tests it on the PC by typing
+  into the emulated Spectrum. The user chose (2026-12-26) a keyboard that slides over the picture: a
+  tap shows it, a tap on the picture hides it, and the picture moves up to keep its last lines in view.
+- A shift tapped on its own latches for the next key; CAPS then SYMBOL gives E mode.
+- `src/keyboard.bin` is its picture, drawn by `tools/keyboard.py` (needs Pillow): run that after
+  changing legends or colours. PlatformIO needs it listed in platformio.ini and src/CMakeLists.txt.
+- `src/touch.c`: our own GT911 driver, polled every 5 ms on core 0 (`src/ui.c`).
+
 ## Plan
 - [x] Display: EXIO5 low, backlight and panel on, 800 x 480 RGB at 50.080 Hz
 - [x] I2S test tone through the PCM5102
 - [x] Z80 core (our own), tested on the PC
-- [ ] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
-- [ ] Touch keyboard (GT911)
+- [x] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
+- [x] Touch keyboard (GT911)
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), beeper + AY mixed to I2S
 - [ ] Load games from SD (.tap / .tzx / .z80 / .sna)
 

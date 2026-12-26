@@ -17,5 +17,9 @@ esp_err_t display_init(const uint32_t *screen);
 // Show this screen from the next refresh. Waits until then: after that the one shown before is
 // free to draw in, and calling this for every frame keeps time with the LCD. From one task only.
 void display_show(const uint32_t *screen);
+// A picture (LCD_W pixels wide, RGB565, 64-byte aligned, may be in PSRAM) that slides up over the
+// bottom of the screen; the Spectrum's picture moves up with it, to keep its last lines in view
+void display_set_slider(const uint16_t *image, int height);
+void display_slide(int lines);  // how many of its lines to show, from its top: even; 0 = none
 float display_nominal_hz(void);
 void display_get_stats(display_stats_t *s);

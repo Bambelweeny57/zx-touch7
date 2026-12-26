@@ -1,0 +1,35 @@
+// The touch keyboard: from fingers on the screen to the Spectrum's keys. No ESP32 code: tested on
+// the PC (test/keyboard/). The picture of it is keyboard.bin (tools/keyboard.py).
+//
+// It slides up over the bottom of the screen: a tap anywhere shows it, a tap on the picture above it
+// hides it. Several keys can be held at once. A shift tapped on its own stays on (lit) for the next
+// key, so one finger is enough; CAPS SHIFT then SYMBOL SHIFT gives E mode.
+#pragma once
+#include <stdbool.h>
+#include <stdint.h>
+
+#define KEYBOARD_COLS   10
+#define KEYBOARD_ROWS   4
+#define KEY_W           80
+#define KEY_H           64
+#define KEYBOARD_W      (KEY_W * KEYBOARD_COLS)
+#define KEYBOARD_H      (KEY_H * KEYBOARD_ROWS)
+#define KEYBOARD_TOP    (480 - KEYBOARD_H)      // where it is on the screen, when shown
+
+#define TOUCH_MAX       5
+typedef struct {
+    int id;                 // the same as long as the finger stays down
+    int x, y;
+} touch_point_t;
+
+typedef struct {
+    bool shown;
+    uint8_t matrix[8];      // as spectrum_t.keys
+    uint64_t lit;           // keys to show as down: bit = row * 10 + column
+    uint64_t latched;       // shifts waiting for the next key
+    struct { int id, key; bool used; } finger[TOUCH_MAX];   // key < 0: not on a key
+    int fingers;
+} keyboard_t;
+
+// n fingers are down now. Call it for every reading of the touch panel
+void keyboard_update(keyboard_t *k, const touch_point_t *points, int n);

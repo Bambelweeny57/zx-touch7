@@ -1,10 +1,11 @@
-// zx-touch7 - a ZX Spectrum 48K on the LCD
+// zx-touch7 - a ZX Spectrum 48K on the LCD, with a touch keyboard
 #include <string.h>
 #include "board.h"
 #include "display.h"
 #include "expander.h"
 #include "roms/rom_images.h"
 #include "spectrum.h"
+#include "ui.h"
 #include "esp_heap_caps.h"
 #include "esp_log.h"
 #include "esp_timer.h"
@@ -40,6 +41,7 @@ static void spectrum_task(void *arg)
     display_get_stats(&was);
     uint32_t total_us = 0, max_us = 0, frames = 0;
     for (int back = 0;; back ^= 1) {
+        ui_get_keys(s->keys);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);
         uint32_t us = esp_timer_get_time() - start;
@@ -80,5 +82,7 @@ void app_main(void)
     for (int i = 0; i < 2; i++) screens[i] = internal_ram(SCREEN_WORDS * sizeof(uint32_t));
     ESP_ERROR_CHECK(display_init(screens[0]));      // its interrupt: on this core, 0
     ESP_ERROR_CHECK(expander_write(EXIO_BACKLIGHT, 0));
+    // Without touch the Spectrum still runs
+    if (ui_init(bus) != ESP_OK) ESP_LOGE(TAG, "no touch keyboard");
     xTaskCreatePinnedToCore(spectrum_task, "spectrum", 4096, NULL, 5, NULL, 1);
 }
