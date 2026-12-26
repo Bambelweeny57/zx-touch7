@@ -29,6 +29,7 @@ typedef struct {
     uint32_t call_at;                   // the block after the CALL, and which call of it is next
     int calls;
     bool level;                         // the signal now
+    bool rested;                        // there was a pause, and nothing has been played since
 } tape_t;
 
 // NULL if the whole file makes sense, otherwise what is wrong, to show the user

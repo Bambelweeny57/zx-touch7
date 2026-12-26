@@ -100,6 +100,9 @@ static void spectrum_task(void *arg)
         s->tape_fast = !setting(SET_TAPE_SPEED);
         ui_get_keys(s->keys, &s->kempston);
         link_serve(s, screens[back ^ 1]);
+        static bool tape_was_on;
+        if (s->tape_on != tape_was_on) ESP_LOGI(TAG, "tape %s", s->tape_on ? "plays" : "stops");
+        tape_was_on = s->tape_on;
         const bool hurry = s->tape_fast && (s->typing || (s->tape_on && s->listen_quiet < 2));
         if (hurry) skip_frames(s);
         int64_t start = esp_timer_get_time();
