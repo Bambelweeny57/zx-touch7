@@ -46,8 +46,8 @@ void keyboard_update(keyboard_t *k, const touch_point_t *points, int n)
         k->finger[i].key = NONE;
         k->finger[i].used = false;
         if (old == was.fingers) {               // a new finger
-            if (!was.shown) k->shown = true;    // this one only brings the keyboard up
-            else if (p->y < KEYBOARD_TOP) k->shown = false;
+            if (!was.shown) continue;
+            if (p->y < KEYBOARD_TOP) k->shown = false;
             else k->finger[i].key = key_at(p->x, p->y);
         } else if (was.finger[old].key != NONE) {
             int key = was.finger[old].key;      // it may slide to another key

@@ -1,8 +1,8 @@
 // The touch keyboard: from fingers on the screen to the Spectrum's keys. No ESP32 code: tested on
 // the PC (test/keyboard/). The picture of it is keyboard.bin (tools/keyboard.py).
 //
-// It slides up over the bottom of the screen: a tap anywhere shows it, a tap on the picture above it
-// hides it. Several keys can be held at once. A shift tapped on its own stays on (lit) for the next
+// It slides up over the bottom of the screen: the menu shows it (sets shown), a tap on the picture
+// above it hides it. Several keys can be held at once. A shift tapped on its own stays on (lit) for the next
 // key, so one finger is enough; CAPS SHIFT then SYMBOL SHIFT gives E mode.
 #pragma once
 #include <stdbool.h>

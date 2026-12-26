@@ -86,12 +86,36 @@ PowerShell. Tell the user before every upload.
 
 ## Touch keyboard
 - `src/keyboard.c`: fingers to key matrix, plain C; `test/keyboard/run.py` tests it on the PC by typing
-  into the emulated Spectrum. The user chose (2026-12-26) a keyboard that slides over the picture: a
-  tap shows it, a tap on the picture hides it, and the picture moves up to keep its last lines in view.
+  into the emulated Spectrum. The user chose (2026-12-26) a keyboard that slides over the picture: the
+  menu bar shows it, a tap on the picture hides it, and the picture moves up to keep its last lines in view.
 - A shift tapped on its own latches for the next key; CAPS then SYMBOL gives E mode.
 - `src/keyboard.bin` is its picture, drawn by `tools/keyboard.py` (needs Pillow): run that after
   changing legends or colours. PlatformIO needs it listed in platformio.ini and src/CMakeLists.txt.
 - `src/touch.c`: our own GT911 driver, polled every 5 ms on core 0 (`src/ui.c`).
+
+## Menu and settings
+- A tap on the picture brings down the bar: Games, Keyboard, Joystick, Settings, Reset (asks first).
+  Pages (Settings, later Games) fill the screen, and the Spectrum waits meanwhile.
+- `src/menu.c`, `gfx.c`, `settings.c`: plain C; `test/menu/run.py` tests them and saves the screens as
+  PNGs. The fonts and icons are `src/font.bin` (`tools/font.py`, needs Pillow; the icons are drawn there).
+- Look (user, 2026-12-26): TouchDuino's blue glass, 3D buttons, icons, and the Spectrum's stripes on
+  the right. New pages and buttons use the same (`gfx_glass`, `face`, `gfx_stripes`).
+- **To add a setting:** a line in the enum (`settings.h`) and one in the table (`settings.c`); the page
+  shows it by itself. Planned: joystick type, own keys and size; model; tape speed; AY stereo; I2C pads.
+- They are to be saved in `zx-touch7.cfg` on the SD card, not in flash: flash writes can disturb the LCD.
+- A change of volume beeps: `ui_take_beep`, played by the Spectrum task while it is paused (only that task
+  writes sound). The White level row has a preview in the real level (`setting_white`).
+- `display_panels`: pictures in PSRAM over the top and bottom of the Spectrum's.
+
+## Joysticks and I2C (agreed 2026-12-26)
+- On-screen joystick in the side borders: Kempston, Sinclair 1 and 2, Cursor, own keys.
+- Later perhaps a 16-bit I2C expander for real joysticks or a Spectrum keyboard (8 + 5 lines). **Not an
+  MCP23017 or PCF8575** (0x20-0x27: the CH422G is there): AW9523B (0x58-0x5B) or TCA9539 (0x74-0x77).
+
+## Snapshots from tapes
+ZEsarUX without a window (`--vo null --ao null --enable-remoteprotocol`, port 10000 or
+`--remoteprotocol-port`): `smartload`, wait, `snapshot-save x.sna` / `x.z80`, `save-screen x.scr`. Paths
+must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved on its title screen.
 
 ## Plan
 - [x] Display: EXIO5 low, backlight and panel on, 800 x 480 RGB at 50.080 Hz
@@ -100,7 +124,9 @@ PowerShell. Tell the user before every upload.
 - [x] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
 - [x] Touch keyboard (GT911)
 - [x] Beeper through the DAC (heard on the board 2026-12-26)
+- [x] Menu bar and settings
 - [ ] Load games from SD (.tap / .tzx / .z80 / .sna)
+- [ ] On-screen joystick
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
 
 ## Folders

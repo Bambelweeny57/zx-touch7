@@ -1,10 +1,12 @@
-// zx-touch7 - a ZX Spectrum 48K on the LCD, with a touch keyboard
+// zx-touch7 - a ZX Spectrum 48K on the LCD, with a menu and a touch keyboard
+#include <stdio.h>
 #include <string.h>
 #include "audio.h"
 #include "board.h"
 #include "display.h"
 #include "expander.h"
 #include "roms/rom_images.h"
+#include "settings.h"
 #include "spectrum.h"
 #include "ui.h"
 #include "esp_heap_caps.h"
@@ -26,6 +28,19 @@ static void *internal_ram(size_t size)
     return p;
 }
 
+// Text over the Spectrum's picture, in its own letters: white on black, col and row in characters
+static void screen_text(uint32_t *screen, const uint8_t *rom, int col, int row, const char *s)
+{
+    for (; *s && col < SCREEN_LINE_WORDS; s++, col++)
+        for (int y = 0; y < 8; y++) {
+            uint8_t bits = rom[0x3d00 + ((*s & 0x7f) - 32) * 8 + y];
+            uint32_t word = 0;
+            for (int x = 0; x < 8; x++)
+                if (bits & (0x80 >> x)) word |= 0xfu << (x * 4);
+            screen[(row * 8 + y) * SCREEN_LINE_WORDS + col] = word;
+        }
+}
+
 // The Spectrum, on core 1: a frame, then wait for the LCD to take it
 static void spectrum_task(void *arg)
 {
@@ -41,7 +56,25 @@ static void spectrum_task(void *arg)
     display_show(screens[1]);                   // count from a refresh, not from power on
     display_get_stats(&was);
     uint32_t total_us = 0, max_us = 0, frames = 0;
+    char speed[40] = "";                        // the speed readout: made once a second
+    uint32_t speed_us = 0, speed_frames = 0;
+    int64_t speed_start = esp_timer_get_time();
     for (int back = 0;; back ^= 1) {
+        if (ui_paused()) {
+            audio_pause();
+            while (ui_paused()) {
+                if (ui_take_beep()) {
+                    audio_tone(440, 150);
+                    audio_pause();
+                }
+                vTaskDelay(pdMS_TO_TICKS(10));
+            }
+            ui_take_beep();                     // too late for that one
+            display_get_stats(&was);
+            total_us = max_us = frames = speed_us = speed_frames = 0;
+            speed_start = esp_timer_get_time();
+        }
+        if (ui_take_reset()) spectrum_reset(s);
         ui_get_keys(s->keys);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);
@@ -49,6 +82,14 @@ static void spectrum_task(void *arg)
         total_us += us;
         if (us > max_us) max_us = us;
         frames++;
+        speed_us += us;
+        if (++speed_frames == 50) {
+            int64_t took = esp_timer_get_time() - speed_start;
+            snprintf(speed, sizeof speed, " %.2f Hz, CPU %d%% ", 50e6 / took, (int)(speed_us * 100ll / took));
+            speed_start += took;
+            speed_us = speed_frames = 0;
+        }
+        if (setting(SET_SPEED)) screen_text(screens[back], rom, 1, 28, speed);
         display_show(screens[back]);            // first: it keeps the time for the sound as well
         audio_write(s->sound, s->sound_n);
 
