@@ -1,0 +1,13 @@
+CONFIG_ESPTOOLPY_FLASHSIZE_16MB=y
+CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ_240=y
+CONFIG_COMPILER_OPTIMIZATION_PERF=y
+CONFIG_FREERTOS_HZ=1000
+CONFIG_SPIRAM=y
+CONFIG_SPIRAM_MODE_OCT=y
+CONFIG_SPIRAM_SPEED_80M=y
+# The picture is read out of PSRAM all the time: longer cache lines make that quicker
+CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
+# If the LCD's DMA is ever starved, start again at the next frame instead of staying shifted
+CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
+# Console on the ESP32's own USB ("USB" socket): UART0's pins (43, 44) are for the DAC
+CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
