@@ -62,11 +62,21 @@ BOOT and tap RESET, or put the switch on UART1 and use COM15.
 PlatformIO + ESP-IDF 5.2.1 (espressif32@6.6.0), as vgm-soundcard and TouchDuino. Run pio from
 PowerShell. Tell the user before every upload.
 
+## Z80 core (`src/z80/`)
+- `z80_core.h` is a template: the machine's .c file defines the memory, port and contention hooks and
+  includes it, so they are compiled in without calls. No ESP32 code in it.
+- Exact T-state and address for every bus access and idle cycle, WZ and Q included, so contention only
+  needs the hooks. The machine gives INT (`z80_interrupt`) and calls `z80_rebase` at each frame's end.
+- **After any change to it run `~/.platformio/penv/Scripts/python.exe test/z80/run.py`** (about a
+  minute): our own checks, FUSE's tests, SingleStepTests (1,604,000, bus included), ZEXDOC, ZEXALL.
+  All pass (2026-12-26). The suites are fetched into `test/z80/data/` (git-ignored, 1.4 GB).
+- PC compiler: Zig 0.13's clang in `D:/Github/Tools/zig` (this PC's Visual Studio has no Windows SDK).
+
 ## Plan
 - [x] Display: EXIO5 low, backlight and panel on, 800 x 480 RGB at 50.080 Hz
 - [x] I2S test tone through the PCM5102
-- [ ] Z80 core (our own; test with ZEXDOC / ZEXALL and FUSE's test suite as references) + 48K
-      machine: ULA, contended memory, interrupts, picture and border at 50 Hz
+- [x] Z80 core (our own), tested on the PC; its speed on the S3 is not measured yet
+- [ ] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
 - [ ] Touch keyboard (GT911)
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), beeper + AY mixed to I2S
 - [ ] Load games from SD (.tap / .tzx / .z80 / .sna)
