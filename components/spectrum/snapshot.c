@@ -134,6 +134,8 @@ const char *snapshot_read(snapshot_t *out, const uint8_t *file, size_t size, boo
 void snapshot_restore(spectrum_t *s, const snapshot_t *from)
 {
     s->cpu = from->cpu;
+    s->tape_on = false;
+    s->typing = 0;
     memcpy(s->ram, from->ram, sizeof s->ram);
     s->border = s->out_fe = from->border;
 }

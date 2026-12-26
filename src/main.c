@@ -42,6 +42,22 @@ static void screen_text(uint32_t *screen, const uint8_t *rom, int col, int row, 
         }
 }
 
+// A tape that has to be played, and is wanted quickly: as many frames as fit in four refreshes of the
+// LCD, before one that is shown
+static void skip_frames(spectrum_t *s)
+{
+    enum { TIME_US = 4 * 19967 - 11000 };           // the rest is for the last one
+    uint8_t keys[8];
+    memcpy(keys, s->keys, 8);
+    const int64_t start = esp_timer_get_time();
+    for (int n = 1;; n++) {
+        spectrum_frame(s, NULL);
+        memcpy(s->keys, keys, 8);
+        int took = esp_timer_get_time() - start;
+        if (took + took / n > TIME_US) return;
+    }
+}
+
 // The Spectrum, on core 1: a frame, then wait for the LCD to take it
 static void spectrum_task(void *arg)
 {
@@ -79,8 +95,13 @@ static void spectrum_task(void *arg)
         if (ui_take_reset()) spectrum_reset(s);
         const snapshot_t *snapshot = ui_take_snapshot();
         if (snapshot) snapshot_restore(s, snapshot);
+        tape_t *tape = ui_take_tape();
+        if (tape) spectrum_load_tape(s, tape);
+        s->tape_fast = !setting(SET_TAPE_SPEED);
         ui_get_keys(s->keys, &s->kempston);
         link_serve(s, screens[back ^ 1]);
+        const bool hurry = s->tape_fast && (s->typing || (s->tape_on && s->listen_quiet < 2));
+        if (hurry) skip_frames(s);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);
         uint32_t us = esp_timer_get_time() - start;
@@ -96,6 +117,12 @@ static void spectrum_task(void *arg)
         }
         if (setting(SET_SPEED)) screen_text(screens[back], rom, 1, 28, speed);
         display_show(screens[back]);            // first: it keeps the time for the sound as well
+        if (hurry) {                            // no sound, and nothing to measure
+            audio_pause();
+            display_get_stats(&was);
+            total_us = max_us = frames = 0;
+            continue;
+        }
         audio_write(s->sound, s->sound_n);
 
         if (frames == 250) {                    // 5 seconds

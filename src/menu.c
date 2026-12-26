@@ -30,8 +30,8 @@ static rect_t bar_rect(int b) { return (rect_t){ 10 + b * 137, 8, 129, MENU_BAR_
 // ---- The Settings page
 
 #define HEAD_H      64
-#define ROW_H       68
-#define ROWS        5
+#define ROW_H       58
+#define ROWS        6
 #define PAGES       ((SETTINGS_SHOWN + ROWS - 1) / ROWS)
 // Buttons: < and > for each row, then these
 enum { CLOSE = 2 * ROWS, DEFAULTS, PREVIOUS, NEXT, PAGE_BUTTONS };
@@ -256,25 +256,19 @@ static bool games_has(const menu_t *m, int b)
     return true;
 }
 
-static bool games_ready(const menu_t *m, int b)     // tapes are shown, but there is no tape loading yet
-{
-    return games_has(m, b) && (b >= FILES_SHOWN || files_kind(m->files, m->files_page * FILES_SHOWN + b) != FILE_TAPE);
-}
-
 static void draw_games_button(menu_t *m, int b)
 {
     if (!games_has(m, b)) return;
     gfx_t *g = &m->page;
     rect_t r = games_rect(b);
-    bool ready = games_ready(m, b);
     back(g, (rect_t){ r.x, r.y, r.w, r.h + 3 });
-    r = face(g, r, !ready ? &OFF : m->down == b && m->inside ? &PRESSED : b == G_CLOSE ? &CLOSING : &BUTTON);
+    r = face(g, r, m->down == b && m->inside ? &PRESSED : b == G_CLOSE ? &CLOSING : &BUTTON);
     if (b < FILES_SHOWN) {
         int i = m->files_page * FILES_SHOWN + b;
         file_kind_t kind = files_kind(m->files, i);
-        gfx_text(g, (rect_t){ r.x + 12, r.y, 40, r.h }, FONT_ICONS, ALIGN_LEFT, !ready ? DIM : kind == FILE_FOLDER ? 0xf2c500 : SOFT,
-                 kind == FILE_FOLDER ? ICON_FOLDER : kind == FILE_TAPE ? ICON_TAPE : ICON_PLAY);
-        gfx_text(g, (rect_t){ r.x + 54, r.y, r.w - 64, r.h }, FONT_SMALL, ALIGN_LEFT, ready ? TEXT : DIM, m->files->name[i]);
+        gfx_text(g, (rect_t){ r.x + 12, r.y, 40, r.h }, FONT_ICONS, ALIGN_LEFT, kind == FILE_FOLDER ? 0xf2c500 : SOFT,
+                 kind == FILE_FOLDER ? ICON_FOLDER : kind >= FILE_TAP ? ICON_TAPE : ICON_PLAY);
+        gfx_text(g, (rect_t){ r.x + 54, r.y, r.w - 64, r.h }, FONT_SMALL, ALIGN_LEFT, TEXT, m->files->name[i]);
         return;
     }
     switch (b) {
@@ -392,7 +386,7 @@ static int button_at(const menu_t *m, int x, int y)
             if (in_rect(key_rect(b), x, y)) return b;
     } else if (m->view == MENU_GAMES) {
         for (int b = 0; b < GAMES_BUTTONS; b++)
-            if (games_ready(m, b) && in_rect(games_rect(b), x, y)) return b;
+            if (games_has(m, b) && in_rect(games_rect(b), x, y)) return b;
     }
     return -1;
 }

@@ -2,6 +2,7 @@
 // No ESP32 code: it also runs on the PC (test/spectrum/).
 #pragma once
 #include <stdint.h>
+#include "tape.h"
 #include "z80.h"
 
 #define SPECTRUM_FRAME_T    69888       // T-states in a frame, at 3.5 MHz: 50.080 Hz
@@ -39,11 +40,23 @@ typedef struct {
     int32_t sound_at;                   // time, in 1/12 T-states
     int32_t sound_left;                 // of the present sample, the same
     int32_t sound_sum;                  // level x time in it so far
+    // The tape recorder. It starts when something listens for a tape, and stops when nothing does
+    tape_t *tape;                       // NULL: empty
+    bool tape_fast;                     // what the ROM loads is there at once
+    bool tape_on;
+    int32_t tape_t;                     // when the signal's present stretch ends
+    int32_t listen_t;                   // the last read of the ULA's port, and B then
+    uint8_t listen_b;
+    int listen_hits, listen_reads;      // reads like a loader's in a row, and all reads in this frame
+    int listen_quiet, listen_busy;      // frames in a row with few reads, and with many
+    int typing;                         // frames since a reset that LOAD "" is to be typed after; 0: no
     int32_t sound_in, sound_out;        // filter: the last sample before and after it
 } spectrum_t;
 
 void spectrum_init(spectrum_t *s, const uint8_t *rom);      // clears everything, and resets
-void spectrum_reset(spectrum_t *s);
+void spectrum_reset(spectrum_t *s);                         // the tape is rewound
+// Put a tape in (tape stays the caller's, and must stay), reset, and type LOAD ""
+void spectrum_load_tape(spectrum_t *s, tape_t *tape);
 // One frame, from one interrupt to the next. Draws it into screen (SCREEN_WORDS long), and leaves
-// sound_n samples of sound in sound
+// sound_n samples of sound in sound. screen NULL: nothing is drawn, which is quicker
 void spectrum_frame(spectrum_t *s, uint32_t *screen);

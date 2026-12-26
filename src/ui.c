@@ -24,7 +24,8 @@
 #define PAGE_STEP   40      // and for the big pages
 #define SETTINGS_FILE STORAGE_ROOT "/zx-touch7.cfg"
 #define GAMES_FOLDER STORAGE_ROOT "/games"
-#define FILE_LIMIT  200000  // bytes: more than any snapshot
+#define SNAPSHOT_LIMIT 200000       // bytes: more than any there are
+#define TAPE_LIMIT  3000000
 #define HIDDEN_LINES 108    // of the Spectrum's picture, at the top, with the keyboard all the way up
 
 // keyboard.bin (tools/keyboard.py): 256 colours, then the picture, a byte a pixel
@@ -45,6 +46,9 @@ static snapshot_t *snapshot;        // in PSRAM
 static volatile bool loaded;        // it is there for the Spectrum to take
 static touch_point_t tap;           // from ui_tap
 static volatile int tap_polls;      // for so many more polls
+static tape_t tapes[2];             // the one in use, and the next
+static int tape_next_up;            // which is the next
+static volatile bool tape_ready;    // for the Spectrum to take
 static unsigned saved;              // settings_changes() when the settings were as on the card
 
 static uint16_t lit(uint16_t c)     // half way to light blue
@@ -95,7 +99,23 @@ static void save_settings(void)
     else ESP_LOGW(TAG, "settings not saved");
 }
 
-static const char *load(const char *path, bool z80_format)      // what went wrong, or NULL
+const char *ui_insert_tape(uint8_t *file, size_t size, bool tzx)
+{
+    tape_t new;
+    const char *problem = tape_open(&new, file, size, tzx);
+    if (problem) {
+        free(file);
+        return problem;
+    }
+    tape_ready = false;
+    tape_t *t = &tapes[tape_next_up];           // not the one in use
+    free((void *)t->file);
+    *t = new;
+    tape_ready = true;
+    return NULL;
+}
+
+static const char *load(const char *path, file_kind_t kind)     // what went wrong, or NULL
 {
     int64_t start = esp_timer_get_time();
     int f = open(path, O_RDONLY);
@@ -103,9 +123,19 @@ static const char *load(const char *path, bool z80_format)      // what went wro
     struct stat st;
     const char *problem = "Cannot read that file";
     uint8_t *file = NULL;
-    if (fstat(f, &st) == 0 && st.st_size > FILE_LIMIT) problem = "That is not a snapshot";
-    else if ((file = heap_caps_malloc(FILE_LIMIT, MALLOC_CAP_SPIRAM)) && read(f, file, st.st_size) == st.st_size)
-        problem = snapshot_read(snapshot, file, st.st_size, z80_format);
+    const bool is_tape = kind == FILE_TAP || kind == FILE_TZX;
+    if (fstat(f, &st) == 0 && st.st_size > (is_tape ? TAPE_LIMIT : SNAPSHOT_LIMIT)) {
+        problem = "That file is too big";
+    } else if ((file = heap_caps_malloc(st.st_size + 1, MALLOC_CAP_SPIRAM)) && read(f, file, st.st_size) == st.st_size) {
+        if (is_tape) {
+            problem = ui_insert_tape(file, st.st_size, kind == FILE_TZX);
+            file = NULL;                        // it is not ours any more
+        } else {
+            loaded = false;
+            problem = snapshot_read(snapshot, file, st.st_size, kind == FILE_Z80);
+            loaded = !problem;
+        }
+    }
     free(file);
     close(f);
     ESP_LOGI(TAG, "%s: %s, %d ms", path, problem ? problem : "loaded", (int)((esp_timer_get_time() - start) / 1000));
@@ -116,9 +146,7 @@ static void load_chosen(void)
 {
     char path[512];
     const char *problem = "That name is too long";
-    loaded = false;
-    if (menu_path(&menu, path, sizeof path)) problem = load(path, files_kind(menu.files, menu.chosen) == FILE_Z80);
-    loaded = !problem;
+    if (menu_path(&menu, path, sizeof path)) problem = load(path, files_kind(menu.files, menu.chosen));
     menu_loaded(&menu, problem);
 }
 
@@ -189,6 +217,7 @@ static void ui_task(void *arg)
     joystick_t j = { 0 };
     enum { NOBODY, TO_MENU, TO_KEYBOARD, TO_JOYSTICK } touch = NOBODY;       // who has the fingers, until all are up
     unsigned changes = settings_changes();
+    press(&k, 0);                               // plugs in the Kempston interface, if it is chosen
     for (;;) {
         touch_point_t points[TOUCH_MAX];
         int n = touch_read(points);
@@ -243,6 +272,15 @@ static bool take(volatile bool *flag)
 
 bool ui_take_beep(void) { return take(&beep); }
 const snapshot_t *ui_take_snapshot(void) { return take(&loaded) ? snapshot : NULL; }
+
+tape_t *ui_take_tape(void)
+{
+    if (!take(&tape_ready)) return NULL;
+    tape_t *t = &tapes[tape_next_up];
+    tape_next_up ^= 1;
+    return t;
+}
+
 bool ui_take_reset(void) { return take(&reset); }
 
 void ui_get_keys(uint8_t keys[8], int *kempston)
@@ -273,9 +311,9 @@ esp_err_t ui_init(i2c_master_bus_handle_t bus)
     gfx_init(font_bin);
     joystick_init();
     joystick_draw_stick(&stick, 0);
-    joystick_draw_fire(&fire, 0);
     menu_init(&menu, bar, page, files);
     check_card();
+    joystick_draw_fire(&fire, 0);
     for (int key = 0; key < KEYBOARD_ROWS * KEYBOARD_COLS; key++) draw_key(key, false);
     xTaskCreatePinnedToCore(ui_task, "ui", 8192, NULL, 4, NULL, 0);
     return ESP_OK;

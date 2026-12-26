@@ -1,7 +1,7 @@
 // The PC sends lines of text: a command and its numbers in decimal, for some followed by "size"
 // bytes of data. We answer with lines that begin with @, so that they stand out from the log:
 //   hello                  @ok zx-touch7 1
-//   load z80|sna size crc  (data) a snapshot
+//   load z80|sna|tap|tzx size crc  (data) a snapshot; or a tape, and LOAD ""
 //   poke address size crc  (data) bytes into RAM
 //   state | screen         @d base64... lines, then @ok size crc: a .z80 file | 400 x 240, 4 bits a pixel
 //   lcd                    the same with the whole LCD: 800 x 480, RGB565
@@ -15,6 +15,7 @@
 #include "snapshot.h"
 #include "ui.h"
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include "esp_check.h"
@@ -116,6 +117,18 @@ static const char *command(const char *line)        // NULL: done, and answered 
     unsigned long crc;
     int x, y, n;
     if (sscanf(line, "load %3s %u %lu", kind, &size, &crc) == 3) {
+        const bool tzx = !strcmp(kind, "tzx");
+        if (tzx || !strcmp(kind, "tap")) {
+            uint8_t *file = size <= 3000000 ? heap_caps_malloc(size + 1, MALLOC_CAP_SPIRAM) : NULL;
+            if (!file) return "too big";
+            if (!receive(file, size, crc)) {
+                free(file);
+                return bad;
+            }
+            const char *problem = ui_insert_tape(file, size, tzx);
+            if (!problem) reply("@ok");
+            return problem;
+        }
         if (size > BUFFER) return "too big";
         if (!receive(buffer, size, crc)) return bad;
         const char *problem = snapshot_read(snapshot, buffer, size, !strcmp(kind, "z80"));

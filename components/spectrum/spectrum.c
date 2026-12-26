@@ -65,6 +65,8 @@ static void draw(spectrum_t *s, int32_t t)
 // heard too. In proportion to an issue 3 board's voltages: 0.34, 0.66, 3.56, 3.70
 static const int16_t levels[4] = { 0, 762, 7667, 8000 };
 
+#define TAPE_LEVEL      1500            // how loud a tape is heard
+
 static void sample(spectrum_t *s, int32_t in)
 {
     // A high-pass filter (8 Hz) takes the constant part away, as the Spectrum's own circuit does
@@ -77,7 +79,7 @@ static void sample(spectrum_t *s, int32_t in)
 // average over its whole length, so that edges between samples are not lost
 static void sound(spectrum_t *s, int32_t t)
 {
-    const int32_t level = levels[(s->out_fe >> 3) & 3];
+    const int32_t level = levels[(s->out_fe >> 3) & 3] + (s->tape_on && s->tape->level ? TAPE_LEVEL : 0);
     int32_t units = t * T_UNITS - s->sound_at;
     if (units <= 0) return;
     s->sound_at += units;
@@ -89,6 +91,102 @@ static void sound(spectrum_t *s, int32_t t)
     }
     s->sound_sum += level * units;
     s->sound_left -= units;
+}
+
+// ---- The tape
+
+static void tape_start(spectrum_t *s, int32_t t)
+{
+    if (tape_at_end(s->tape)) tape_rewind(s->tape);
+    s->listen_quiet = s->listen_busy = s->listen_hits = 0;
+    s->tape_on = true;
+    s->tape_t = t;
+}
+
+// Play it up to time t
+static void tape_run(spectrum_t *s, int32_t t)
+{
+    while (s->tape_on && s->tape_t <= t) {
+        sound(s, s->tape_t);                        // so far at the level it had
+        int32_t length = tape_next(s->tape);
+        if (length) s->tape_t += length;
+        else s->tape_on = false;
+    }
+}
+
+// Is this read of the ULA's port, at time t, by a loader? They read it in a tight loop and count in B
+static void listen(spectrum_t *s, uint16_t a, int32_t t)
+{
+    const uint8_t step = s->cpu.bc.b.h - s->listen_b;
+    const bool hit = t - s->listen_t < 500 && (step == 1 || step == 0xff);
+    s->listen_hits = hit ? s->listen_hits + 1 : 0;
+    s->listen_t = t;
+    s->listen_b = s->cpu.bc.b.h;
+    if (a >> 8 == 0x7f) s->listen_reads++;
+    if (!s->tape_on && s->listen_hits >= 20) tape_start(s, t);
+}
+
+// At the end of a frame
+static void listen_frame(spectrum_t *s)
+{
+    s->listen_quiet = s->listen_reads < 100 && s->listen_hits < 20 ? s->listen_quiet + 1 : 0;
+    s->listen_busy = s->listen_reads > 600 ? s->listen_busy + 1 : 0;
+    s->listen_reads = 0;
+    // Longer than the ROM's own wait of a second after the first edge
+    if (s->tape_on && s->listen_quiet > 60) s->tape_on = false;
+    // Loaders that do not count in B, but only keep on reading
+    else if (!s->tape_on && s->listen_busy > 25) tape_start(s, SPECTRUM_FRAME_T);
+}
+
+// The ROM's LD-BYTES has begun (its first IN is at 0562h): do all of it at once. IX is the address, DE
+// the length, A' the flag byte wanted, and carry' is set for LOAD, clear for VERIFY
+static void load_bytes(spectrum_t *s)
+{
+    z80_t *z = &s->cpu;
+    const uint8_t *data;
+    uint32_t size;
+    if (tape_at_end(s->tape)) tape_rewind(s->tape);
+    if (!tape_take_standard(s->tape, &data, &size)) return;     // then it has to be played
+    s->tape_on = false;
+    uint8_t parity = data[0];
+    uint32_t at = 1;
+    bool good = data[0] == z->af2.b.h;
+    while (good && z->de.w) {
+        good = at < size;
+        if (!good) break;
+        const uint8_t v = data[at++];
+        parity ^= v;
+        if (!(z->af2.b.l & 1)) good = v == (z->ix.w < 0x4000 ? s->rom[z->ix.w] : s->ram[z->ix.w - 0x4000]);
+        else if (z->ix.w >= 0x4000) s->ram[z->ix.w - 0x4000] = v;
+        if (!good) break;
+        z->ix.w++;
+        z->de.w--;
+    }
+    if (good && at < size) {
+        z->hl.b.h = parity ^ data[at];
+        z->pc.w = 0x05df;                           // LD A,H; CP 1; RET: carry if the parity is right
+    } else {
+        z->af.b.l &= ~1;
+        z->pc.w = 0x05e2;                           // RET: no carry, an error
+    }
+}
+
+// LOAD "" and ENTER, once the ROM has got to BASIC
+static void type_load(spectrum_t *s)
+{
+    enum { FROM = 110, EACH = 12, DOWN = 6 };
+    static const uint8_t keys[4][4] = {             // half-row and bits, twice
+        { 6, 8 }, { 5, 1, 7, 2 }, { 5, 1, 7, 2 }, { 6, 1 },     // J, SYMBOL SHIFT + P, the same, ENTER
+    };
+    const int n = s->typing++ - FROM, k = n / EACH;
+    if (n < 0) return;
+    if (k >= 4) {
+        s->typing = 0;
+        return;
+    }
+    if (n % EACH >= DOWN) return;
+    s->keys[keys[k][0]] |= keys[k][1];
+    s->keys[keys[k][2]] |= keys[k][3];
 }
 
 // ---- Contention: while it draws, the ULA holds up the CPU's accesses to 4000h-7fffh and to its port
@@ -169,7 +267,12 @@ static uint8_t port_in(z80_t *z, uint16_t a)
     if (s->kempston >= 0 && !(a & 0xe0)) return s->kempston;
     if (a & 1) return floating_bus(s, z->t - 1);
     uint8_t v = 0xbf;
-    if (s->out_fe & 0x10) v |= 0x40;    // no tape: EAR follows the loudspeaker (issue 3)
+    if (s->tape) {
+        if (s->tape_fast && z->pc.w == 0x0564) load_bytes(s);
+        listen(s, a, z->t);
+        tape_run(s, z->t);
+    }
+    if (s->tape_on ? s->tape->level : s->out_fe & 0x10) v |= 0x40;  // no tape: EAR follows the loudspeaker (issue 3)
     for (int row = 0; row < 8; row++)
         if (!(a & (0x100 << row))) v &= ~s->keys[row];
     return v;
@@ -184,7 +287,10 @@ static void port_out(z80_t *z, uint16_t a, uint8_t v)
             draw(s, z->t);
             s->border = v & 7;
         }
-        if ((v ^ s->out_fe) & 0x18) sound(s, z->t);
+        if ((v ^ s->out_fe) & 0x18) {
+            tape_run(s, z->t);
+            sound(s, z->t);
+        }
         s->out_fe = v;
     }
     io_end(z, a);
@@ -202,9 +308,20 @@ static void port_out(z80_t *z, uint16_t a, uint8_t v)
 
 void spectrum_reset(spectrum_t *s)
 {
+    s->tape_on = false;
+    s->typing = 0;
+    if (s->tape) tape_rewind(s->tape);
     z80_reset(&s->cpu);
     s->border = 7;
     s->out_fe = 7;
+}
+
+void spectrum_load_tape(spectrum_t *s, tape_t *tape)
+{
+    s->tape_on = false;                             // the one before may be gone
+    s->tape = tape;
+    spectrum_reset(s);
+    s->typing = 1;
 }
 
 void spectrum_init(spectrum_t *s, const uint8_t *rom)
@@ -227,13 +344,21 @@ void spectrum_frame(spectrum_t *s, uint32_t *screen)
     z80_t *z = &s->cpu;
     s->screen = screen;
     s->draw_line = s->draw_col = 0;
-    s->draw_t = line_start(0);
+    s->draw_t = screen ? line_start(0) : NEVER;
     s->sound_n = 0;
+    if (s->typing) type_load(s);
 
     // INT is only low for a moment: if interrupts are off all that time, this one is lost
     while (z->t < INT_T && !z80_interrupt(z)) z80_step(z);
     z80_run(z, SPECTRUM_FRAME_T);
     draw(s, SPECTRUM_FRAME_T);
+    if (s->tape) {
+        listen_frame(s);
+        tape_run(s, SPECTRUM_FRAME_T);
+        s->tape_t -= SPECTRUM_FRAME_T;
+        s->listen_t -= SPECTRUM_FRAME_T;
+        if (s->listen_t < -SPECTRUM_FRAME_T) s->listen_t = -SPECTRUM_FRAME_T;
+    }
     sound(s, SPECTRUM_FRAME_T);
     s->sound_at -= SPECTRUM_FRAME_T * T_UNITS;
     z80_rebase(z, SPECTRUM_FRAME_T);

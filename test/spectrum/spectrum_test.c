@@ -302,6 +302,169 @@ static void snapshots(const char *games)
     }
 }
 
+// ---- Tapes
+
+static tape_t tape;
+static uint8_t image[200000], other[2000000];
+
+static int block(uint8_t *to, int flag, const uint8_t *data, int size)      // as in a .tap
+{
+    const int n = size + 2;
+    uint8_t parity = flag;
+    to[0] = n; to[1] = n >> 8; to[2] = flag;
+    for (int i = 0; i < size; i++) parity ^= to[3 + i] = data[i];
+    to[3 + size] = parity;
+    return 2 + n;
+}
+
+// A BASIC program that loads CODE to 8000h, which then waits with a border of its own
+static int make_tap(uint8_t *to)
+{
+    static const uint8_t basic[] =                          // 10 LOAD "" CODE: RANDOMIZE USR 32768
+        "\x00\x0a\x16\x00\xef\"\"\xaf:\xf9\xc0" "32768\x0e\x00\x00\x00\x80\x00\x0d";
+    enum { BASIC = 24 };
+    uint8_t head[17] = { 0 }, code[3000];
+    memset(head + 1, ' ', 10);
+    memcpy(head + 1, "test", 4);
+    head[11] = BASIC; head[13] = 10; head[15] = BASIC;      // length, autostart line, program length
+    uint8_t line[BASIC];
+    memcpy(line, basic, BASIC);
+    line[2] = BASIC - 4;
+    int n = block(to, 0, head, 17);
+    n += block(to + n, 255, line, BASIC);
+    head[0] = 3;
+    head[11] = sizeof code & 255; head[12] = sizeof code >> 8; head[13] = 0; head[14] = 0x80; head[15] = 0; head[16] = 0x80;
+    n += block(to + n, 0, head, 17);
+    for (unsigned i = 0; i < sizeof code; i++) code[i] = i * 7;
+    memcpy(code, "\xf3\x3e\x05\xd3\xfe\x18\xfe", 7);     // DI; LD A,5; OUT (FEh),A; JR $
+    return n + block(to + n, 255, code, sizeof code);
+}
+
+static int loads(const uint8_t *file, int size, bool tzx, bool fast, int most)     // frames it took; 0: not
+{
+    const char *problem = tape_open(&tape, file, size, tzx);
+    if (problem) { printf("  %s\n", problem); return 0; }
+    spectrum_init(&s, ROM48);
+    s.tape_fast = fast;
+    spectrum_load_tape(&s, &tape);
+    for (int i = 1; i <= most; i++) {
+        memset(s.keys, 0, sizeof s.keys);
+        spectrum_frame(&s, i % 50 ? NULL : screen);
+        if (s.cpu.pc.w >= 0x8005 && s.cpu.pc.w <= 0x8007 && s.border == 5) {
+            for (int j = 7; j < 3000; j++) if (s.ram[0x4000 + j] != (uint8_t)(j * 7)) return 0;
+            return i;
+        }
+    }
+    frames(1);
+    save("not_loaded.ppm");
+    return 0;
+}
+
+static int tzx_head(uint8_t *to) { memcpy(to, "ZXTape!\x1a\x01\x14", 10); return 10; }
+
+// The .tap at image, each block as TZX block "kind"
+static int make_tzx(int kind, int size)
+{
+    int n = tzx_head(other);
+    memcpy(other + n, "\x30\x02hi\x32\x03\x00\x01\x00\x00", 10);          // texts, to be skipped
+    n += 10;
+    for (int at = 0; at < size;) {
+        const int len = image[at] | image[at + 1] << 8, flag = image[at + 2], pilots = flag ? 3223 : 8063;
+#define W(v) do { other[n++] = (v) & 255; other[n++] = (v) >> 8 & 255; } while (0)
+        if (kind == 0x10) {
+            other[n++] = 0x10; W(1000); W(len);
+        } else if (kind == 0x11) {                          // a tenth quicker than the ROM's: it must be played
+            other[n++] = 0x11; W(1900); W(600); W(660); W(750); W(1500); W(pilots); other[n++] = 8; W(1000); W(len); other[n++] = 0;
+        } else {                                            // 14: tone, pulses and data on their own, the tone in a loop
+            other[n++] = 0x24; W(pilots / 31);
+            other[n++] = 0x12; W(2168); W(31);
+            other[n++] = 0x25;
+            other[n++] = 0x13; other[n++] = 2; W(667); W(735);
+            other[n++] = 0x14; W(855); W(1710); other[n++] = 8; W(1000); W(len); other[n++] = 0;
+        }
+        memcpy(other + n, image + at + 2, len);
+        n += len;
+        at += 2 + len;
+    }
+    return n;
+}
+
+static void tapes(const char *games)
+{
+    int size = make_tap(image), n;
+    n = loads(image, size, false, true, 600);
+    printf("tape: .tap fast in %d frames", n);
+    check("a .tap, fast", n > 0 && n < 250, 1);
+    n = loads(image, size, false, false, 3000);
+    printf(", at real speed in %d", n);
+    check("a .tap, at real speed", n > 900 && n < 2000, 1);      // 2 x 5 s + 2 x 2 s of pilot tones, and pauses
+    frames(200);
+    check("the recorder stops by itself", s.tape_on, 0);
+    n = loads(other, make_tzx(0x10, size), true, true, 600);
+    check("a .tzx, fast", n > 0 && n < 250, 1);
+    check("a .tzx, at real speed", loads(other, make_tzx(0x10, size), true, false, 3000) > 900, 1);
+    check("its own speed (11h)", loads(other, make_tzx(0x11, size), true, true, 3000) > 0, 1);
+    check("tone, pulses, data (12h-14h), a loop", loads(other, make_tzx(0x14, size), true, true, 3000) > 0, 1);
+
+    // The same tape as samples (15h), of 79 T-states
+    tape_open(&tape, image, size, false);
+    int out = tzx_head(other), body = out + 9;
+    int64_t t = 0, sample = 0;
+    memset(other + body, 0, sizeof other - body);
+    for (int32_t len; (len = tape_next(&tape));)
+        for (t += len; sample * 79 < t; sample++)
+            if (tape.level) other[body + sample / 8] |= 0x80 >> (sample & 7);
+    const int bytes = (sample + 7) / 8;
+    other[out] = 0x15; other[out + 1] = 79; other[out + 2] = 0; other[out + 3] = 0; other[out + 4] = 0;
+    other[out + 5] = sample % 8 ? sample % 8 : 8;
+    other[out + 6] = bytes; other[out + 7] = bytes >> 8; other[out + 8] = bytes >> 16;
+    printf(", as samples (%d KB) in %d\n", bytes / 1024, n = loads(other, body + bytes, true, true, 3000));
+    check("samples (15h)", n > 0, 1);
+
+    // Errors: the ROM must find them itself
+    image[size - 100] ^= 1;
+    check("a wrong byte, fast", loads(image, size, false, true, 400), 0);
+    check("  \"R Tape loading error\"", !strncmp(text(23), "R Tape loading error", 20), 1);
+    image[size - 100] ^= 1;
+    frames(400);
+    check("nothing is typed or played after that", s.typing || s.tape_on, 0);
+
+    // Files that make no sense
+    int taken = 0;
+    for (int i = 1; i < size; i++) if (i != 21 && i != 49 && i != 70) taken += !tape_open(&tape, image, i, false);
+    check("a .tap cut short", taken, 0);
+    n = make_tzx(0x14, size);
+    check("not a .tzx", tape_open(&tape, image, size, true) != NULL, 1);
+    srand(2);
+    for (int i = 0; i < 3000; i++) {                        // changed bytes: refused or played, but no crash and an end
+        const int at = 10 + rand() % 120, old = other[at];
+        other[at] = rand();
+        if (!tape_open(&tape, other, rand() & 1 ? n : 200 + rand() % 300, true))
+            for (int j = 0; j < 20000 && tape_next(&tape); j++) { }
+        other[at] = old;
+    }
+
+    // The user's own, if it is here (not in git)
+    char path[600];
+    snprintf(path, sizeof path, "%s/MANIC.TAP", games);
+    FILE *f = fopen(path, "rb");
+    if (!f) { printf("no %s: not tested\n", path); return; }
+    size = fread(image, 1, sizeof image, f);
+    fclose(f);
+    for (int fast = 0; fast < 2; fast++) {
+        check("MANIC.TAP opens", tape_open(&tape, image, size, false) == NULL, 1);
+        spectrum_init(&s, ROM48);
+        s.tape_fast = fast;
+        spectrum_load_tape(&s, &tape);
+        int i = 0;
+        while (++i < 20000 && s.cpu.pc.w < 0x8400) { memset(s.keys, 0, 8); spectrum_frame(&s, NULL); }
+        frames(300);
+        printf("MANIC.TAP %s: running after %d frames\n", fast ? "fast" : "at real speed", i);
+        check("it runs", i < 20000, 1);
+        save(fast ? "manic_tap_fast.ppm" : "manic_tap.ppm");
+    }
+}
+
 int main(int argc, char **argv)
 {
     // ---- BASIC
@@ -443,6 +606,7 @@ int main(int argc, char **argv)
     check("crooked stripe pixels", crooked, 0);
 
     snapshots(argc > 1 ? argv[1] : ".");
+    tapes(argc > 1 ? argv[1] : ".");
 
     printf("Spectrum: %d checks, %d failed\n", count, failed);
     return failed != 0;

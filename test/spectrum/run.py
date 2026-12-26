@@ -20,7 +20,7 @@ OUT.mkdir(exist_ok=True)
 exe = OUT / "spectrum_test.exe"
 subprocess.run([ZIG, "cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-DSPECTRUM_TEST", "-I", SRC / "z80",
                 "-I", SRC / "spectrum", "-o", exe, HERE / "spectrum_test.c", SRC / "spectrum" / "spectrum.c",
-                SRC / "spectrum" / "snapshot.c"], check=True)
+                SRC / "spectrum" / "snapshot.c", SRC / "spectrum" / "tape.c"], check=True)
 code = subprocess.run([exe, HERE.parents[1] / "games" / "01 FAV"], cwd=OUT).returncode
 for f in OUT.glob("*.ppm"):
     png(f)
