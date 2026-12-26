@@ -26,4 +26,8 @@ int setting(setting_id_t id);
 void setting_set(setting_id_t id, int value);       // kept within its range
 void setting_text(setting_id_t id, char *out, int size);
 int setting_white(void);                // the white level as a brightness, 0-255
+// A text file, a line "key=value" for each. Lines that make no sense are skipped, and what is not in
+// it stays as it was. false: could not read or write it
+bool settings_load(const char *path);
+bool settings_save(const char *path);
 unsigned settings_changes(void);        // goes up with every change

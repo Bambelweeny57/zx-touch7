@@ -5,6 +5,7 @@
 #include "board.h"
 #include "display.h"
 #include "expander.h"
+#include "link.h"
 #include "roms/rom_images.h"
 #include "settings.h"
 #include "spectrum.h"
@@ -67,6 +68,7 @@ static void spectrum_task(void *arg)
                     audio_tone(440, 150);
                     audio_pause();
                 }
+                link_serve(s, screens[back ^ 1]);
                 vTaskDelay(pdMS_TO_TICKS(10));
             }
             ui_take_beep();                     // too late for that one
@@ -75,7 +77,10 @@ static void spectrum_task(void *arg)
             speed_start = esp_timer_get_time();
         }
         if (ui_take_reset()) spectrum_reset(s);
+        const snapshot_t *snapshot = ui_take_snapshot();
+        if (snapshot) snapshot_restore(s, snapshot);
         ui_get_keys(s->keys);
+        link_serve(s, screens[back ^ 1]);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);
         uint32_t us = esp_timer_get_time() - start;
@@ -129,4 +134,5 @@ void app_main(void)
     // Without touch the Spectrum still runs
     if (ui_init(bus) != ESP_OK) ESP_LOGE(TAG, "no touch keyboard");
     xTaskCreatePinnedToCore(spectrum_task, "spectrum", 4096, NULL, 5, NULL, 1);
+    if (link_init() != ESP_OK) ESP_LOGE(TAG, "no link to a PC");
 }

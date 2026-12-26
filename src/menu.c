@@ -1,6 +1,7 @@
 #include "menu.h"
 #include "settings.h"
 #include <stdio.h>
+#include <string.h>
 
 // TouchDuino's colours
 #define BACK_TOP    0x0a1020
@@ -8,6 +9,7 @@
 #define TEXT        0xffffff
 #define DIM         0x5a6475
 #define SOFT        0x9aa8c0
+#define WARN        0xffc864
 static const glass_t PANEL = { 0x223352, 0x0e1628, 0xa8c4ff, 5 };
 static const glass_t BUTTON = { 0x46597f, 0x1a253c, 0xffffff, 6 };
 static const glass_t PRESSED = { 0x1d4fa8, 0x3a8ef0, 0xffffff, 9 };     // lit from below: pushed in
@@ -19,7 +21,7 @@ static const glass_t OFF = { 0x2a3040, 0x1b202b, 0xffffff, 2 };
 
 enum { GAMES, KEYBOARD, JOYSTICK, SETTINGS, RESET, BAR_BUTTONS };
 static const char *const bar_names[BAR_BUTTONS] = { "Games", "Keyboard", "Joystick", "Settings", "Reset" };
-static const bool bar_ready[BAR_BUTTONS] = { [KEYBOARD] = true, [SETTINGS] = true, [RESET] = true };
+static const bool bar_ready[BAR_BUTTONS] = { [GAMES] = true, [KEYBOARD] = true, [SETTINGS] = true, [RESET] = true };
 
 static const char *const bar_icons[BAR_BUTTONS] = { ICON_TAPE, ICON_KEYBOARD, ICON_JOYSTICK, ICON_GEAR, ICON_RESET };
 
@@ -172,11 +174,157 @@ static void draw_settings(menu_t *m)
         draw_value(m, row);
     }
     for (int b = CLOSE; b < PAGE_BUTTONS; b++) draw_page_button(m, b);
-    if (PAGES > 1) {
+    if (m->no_card) {
+        gfx_text(g, (rect_t){ 200, MENU_PAGE_H - 60, 580, 50 }, FONT_SMALL, ALIGN_CENTRE, WARN, "No SD card: these will not be kept");
+    } else if (PAGES > 1) {
         char s[32];
         snprintf(s, sizeof s, "Page %d of %d", m->page_n + 1, PAGES);
         gfx_text(g, (rect_t){ 200, MENU_PAGE_H - 60, 290, 50 }, FONT_SMALL, ALIGN_CENTRE, SOFT, s);
     }
+}
+
+// ---- The Games page: two columns of files, then these buttons
+
+#define FILE_ROWS   7
+#define FILES_SHOWN (2 * FILE_ROWS)
+enum { G_CLOSE = FILES_SHOWN, G_UP, G_PREVIOUS, G_NEXT, GAMES_BUTTONS };
+
+static rect_t games_rect(int b)
+{
+    if (b < FILES_SHOWN) return (rect_t){ 12 + b / FILE_ROWS * 392, HEAD_H + 4 + b % FILE_ROWS * 50, 384, 46 };
+    return page_rect(b == G_CLOSE ? CLOSE : b == G_UP ? DEFAULTS : b == G_PREVIOUS ? PREVIOUS : NEXT);
+}
+
+static int files_pages(const menu_t *m) { return m->files->count ? (m->files->count + FILES_SHOWN - 1) / FILES_SHOWN : 1; }
+
+static bool games_has(const menu_t *m, int b)
+{
+    if (b < FILES_SHOWN) return m->files_page * FILES_SHOWN + b < m->files->count;
+    if (b == G_UP) return m->folder[m->root];
+    if (b == G_PREVIOUS) return m->files_page > 0;
+    if (b == G_NEXT) return m->files_page < files_pages(m) - 1;
+    return true;
+}
+
+static bool games_ready(const menu_t *m, int b)     // tapes are shown, but there is no tape loading yet
+{
+    return games_has(m, b) && (b >= FILES_SHOWN || files_kind(m->files, m->files_page * FILES_SHOWN + b) != FILE_TAPE);
+}
+
+static void draw_games_button(menu_t *m, int b)
+{
+    if (!games_has(m, b)) return;
+    gfx_t *g = &m->page;
+    rect_t r = games_rect(b);
+    bool ready = games_ready(m, b);
+    back(g, (rect_t){ r.x, r.y, r.w, r.h + 3 });
+    r = face(g, r, !ready ? &OFF : m->down == b && m->inside ? &PRESSED : b == G_CLOSE ? &CLOSING : &BUTTON);
+    if (b < FILES_SHOWN) {
+        int i = m->files_page * FILES_SHOWN + b;
+        file_kind_t kind = files_kind(m->files, i);
+        gfx_text(g, (rect_t){ r.x + 12, r.y, 40, r.h }, FONT_ICONS, ALIGN_LEFT, !ready ? DIM : kind == FILE_FOLDER ? 0xf2c500 : SOFT,
+                 kind == FILE_FOLDER ? ICON_FOLDER : kind == FILE_TAPE ? ICON_TAPE : ICON_PLAY);
+        gfx_text(g, (rect_t){ r.x + 54, r.y, r.w - 64, r.h }, FONT_SMALL, ALIGN_LEFT, ready ? TEXT : DIM, m->files->name[i]);
+        return;
+    }
+    switch (b) {
+    case G_CLOSE: icon_and_text(g, r, TEXT, ICON_TICK, "Close"); break;
+    case G_UP: icon_and_text(g, r, TEXT, ICON_UP, "Up"); break;
+    case G_PREVIOUS: icon_and_text(g, r, TEXT, ICON_LEFT, "Back"); break;
+    case G_NEXT: icon_and_text(g, r, TEXT, ICON_RIGHT, "More"); break;
+    }
+}
+
+static void draw_games(menu_t *m)
+{
+    gfx_t *g = &m->page;
+    back(g, (rect_t){ 0, 0, MENU_W, MENU_PAGE_H });
+    gfx_stripes(g, (rect_t){ 0, 0, MENU_W, HEAD_H }, 734, 14);
+    gfx_text(g, (rect_t){ 20, 0, 40, HEAD_H }, FONT_ICONS, ALIGN_LEFT, TEXT, ICON_TAPE);
+    gfx_text(g, (rect_t){ 64, 0, 450, HEAD_H }, FONT_BIG, ALIGN_LEFT, TEXT,
+             m->folder[m->root] ? strrchr(m->folder, '/') + 1 : "SD card");
+    for (int b = 0; b < GAMES_BUTTONS; b++) draw_games_button(m, b);
+    if (!m->files->count)
+        gfx_text(g, (rect_t){ 0, 180, MENU_W, 60 }, FONT_BIG, ALIGN_CENTRE, SOFT, m->message ? m->message : "No games in here");
+    char s[48];
+    rect_t foot = { 200, MENU_PAGE_H - 60, 300, 50 };
+    if (m->message && m->files->count) {
+        gfx_text(g, foot, FONT_SMALL, ALIGN_CENTRE, WARN, m->message);
+    } else if (files_pages(m) > 1) {
+        snprintf(s, sizeof s, "Page %d of %d%s", m->files_page + 1, files_pages(m), m->files->more ? " (not all)" : "");
+        gfx_text(g, foot, FONT_SMALL, ALIGN_CENTRE, SOFT, s);
+    }
+}
+
+static void open_folder(menu_t *m)      // m->folder has changed
+{
+    m->files_page = 0;
+    m->message = files_read(m->files, m->folder) ? NULL : "Cannot read the SD card";
+}
+
+void menu_games(menu_t *m, const char *root, const char *start, const char *problem)
+{
+    m->view = MENU_GAMES;
+    m->message = problem;
+    m->root = strlen(root);
+    if (problem) {
+        m->files->count = 0;
+        m->folder[0] = 0;                                   // the next card may be another one
+        snprintf(m->folder, sizeof m->folder, "%s", root);
+    } else {
+        int page = m->files_page;
+        bool been = m->folder[0] && m->folder[m->root] && files_read(m->files, m->folder);
+        if (!been) {
+            snprintf(m->folder, sizeof m->folder, "%s", start);
+            open_folder(m);
+            if (m->message) {                               // there is no such folder on this card
+                snprintf(m->folder, sizeof m->folder, "%s", root);
+                open_folder(m);
+            }
+        } else {
+            m->files_page = page < files_pages(m) ? page : 0;
+        }
+    }
+    draw_games(m);
+}
+
+bool menu_path(const menu_t *m, char *out, int size)
+{
+    return snprintf(out, size, "%s/%s", m->folder, m->files->name[m->chosen]) < size;
+}
+
+void menu_loaded(menu_t *m, const char *problem)
+{
+    m->message = problem;
+    if (problem) draw_games(m);
+    else m->view = MENU_CLOSED;
+}
+
+static menu_action_t games_tap(menu_t *m, int b)
+{
+    m->message = NULL;
+    if (b < FILES_SHOWN) {
+        m->chosen = m->files_page * FILES_SHOWN + b;
+        if (files_kind(m->files, m->chosen) != FILE_FOLDER) return MENU_LOAD;
+        int n = strlen(m->folder);
+        if (snprintf(m->folder + n, sizeof m->folder - n, "/%s", m->files->name[m->chosen]) >= (int)sizeof m->folder - n) {
+            m->folder[n] = 0;
+            m->message = "That name is too long";
+        } else {
+            open_folder(m);
+        }
+    }
+    switch (b) {
+    case G_CLOSE: m->view = MENU_CLOSED; return MENU_NOTHING;
+    case G_UP:
+        *strrchr(m->folder, '/') = 0;
+        open_folder(m);
+        break;
+    case G_PREVIOUS: m->files_page--; break;
+    case G_NEXT: m->files_page++; break;
+    }
+    draw_games(m);
+    return MENU_NOTHING;
 }
 
 // ---- Touch
@@ -189,6 +337,9 @@ static int button_at(const menu_t *m, int x, int y)
     } else if (m->view == MENU_SETTINGS) {
         for (int b = 0; b < PAGE_BUTTONS; b++)
             if (page_has(m, b) && in_rect(page_rect(b), x, y)) return b;
+    } else if (m->view == MENU_GAMES) {
+        for (int b = 0; b < GAMES_BUTTONS; b++)
+            if (games_ready(m, b) && in_rect(games_rect(b), x, y)) return b;
     }
     return -1;
 }
@@ -198,6 +349,7 @@ static void redraw(menu_t *m, int b)
     if (b < 0) return;
     if (m->view == MENU_BAR) draw_bar_button(m, b);
     else if (m->view == MENU_SETTINGS) draw_page_button(m, b);
+    else if (m->view == MENU_GAMES) draw_games_button(m, b);
 }
 
 static menu_action_t bar_tap(menu_t *m, int b)
@@ -212,7 +364,7 @@ static menu_action_t bar_tap(menu_t *m, int b)
         m->page_n = 0;
         draw_settings(m);
     }
-    return b == KEYBOARD ? MENU_KEYBOARD : b == RESET ? MENU_RESET : MENU_NOTHING;
+    return b == GAMES ? MENU_OPEN_GAMES : b == KEYBOARD ? MENU_KEYBOARD : b == RESET ? MENU_RESET : MENU_NOTHING;
 }
 
 static void page_tap(menu_t *m, int b)
@@ -260,13 +412,14 @@ menu_action_t menu_update(menu_t *m, const touch_point_t *points, int n)
         redraw(m, was);
         if (b >= 0 && m->view == MENU_BAR) return bar_tap(m, b);
         if (b >= 0 && m->view == MENU_SETTINGS) page_tap(m, b);
+        else if (b >= 0 && m->view == MENU_GAMES) return games_tap(m, b);
     }
     return MENU_NOTHING;
 }
 
-void menu_init(menu_t *m, uint16_t *bar, uint16_t *page)
+void menu_init(menu_t *m, uint16_t *bar, uint16_t *page, files_t *files)
 {
-    *m = (menu_t){ .bar = { bar, MENU_W, MENU_BAR_H }, .page = { page, MENU_W, MENU_PAGE_H }, .down = -1 };
+    *m = (menu_t){ .bar = { bar, MENU_W, MENU_BAR_H }, .page = { page, MENU_W, MENU_PAGE_H }, .down = -1, .files = files };
     draw_bar(m);
     draw_settings(m);
 }

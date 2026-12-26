@@ -25,6 +25,8 @@ typedef struct {
     int top_lines, bottom_lines, picture_up;
 } display_panels_t;
 void display_panels(const display_panels_t *p);
+// The whole LCD as it is now, menus included: LCD_W x LCD_H of RGB565 into out
+void display_picture(uint16_t *out);
 void display_set_white(int level);      // of the 8 normal colours, 0-255. BRIGHT ones are 255
 float display_nominal_hz(void);
 void display_get_stats(display_stats_t *s);

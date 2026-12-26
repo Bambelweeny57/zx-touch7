@@ -4,7 +4,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <time.h>
-#include "spectrum.h"
+#include "snapshot.h"
 #include "../../src/roms/roms.h"
 
 void test_step(spectrum_t *);         // one instruction (spectrum.c)
@@ -122,7 +122,187 @@ static void code(uint16_t a, const char *bytes, int n, int t)
     s.cpu.t = t;
 }
 
-int main(void)
+// ---- Snapshots
+
+static uint8_t file[60000];
+static snapshot_t snap;
+
+static void put(int at, int v) { file[at] = v; file[at + 1] = v >> 8; }
+
+// As the format has it: 5 or more of the same, or 2 or more EDs; not right after a single ED
+static int pack(uint8_t *to, const uint8_t *from, int size)
+{
+    int o = 0;
+    for (int i = 0; i < size;) {
+        int n = 1;
+        while (i + n < size && n < 255 && from[i + n] == from[i]) n++;
+        if (n >= 5 || (n >= 2 && from[i] == 0xed)) {
+            to[o++] = 0xed; to[o++] = 0xed; to[o++] = n; to[o++] = from[i];
+            i += n;
+        } else {
+            to[o++] = from[i++];
+            if (from[i - 1] == 0xed && i < size) to[o++] = from[i++];
+        }
+    }
+    return o;
+}
+
+static int make_sna(void)
+{
+    const z80_t *z = &s.cpu;
+    file[0] = z->i;
+    put(1, z->hl2.w); put(3, z->de2.w); put(5, z->bc2.w); put(7, z->af2.w);
+    put(9, z->hl.w); put(11, z->de.w); put(13, z->bc.w); put(15, z->iy.w); put(17, z->ix.w);
+    file[19] = z->iff2 ? 4 : 0;
+    file[20] = z80_get_r(z);
+    put(21, z->af.w); put(23, z->sp.w - 2);
+    file[25] = z->im;
+    file[26] = s.border;
+    memcpy(file + 27, s.ram, 0xc000);
+    put(27 + z->sp.w - 2 - 0x4000, z->pc.w);
+    return 27 + 0xc000;
+}
+
+static int make_z80(int version, int packed)
+{
+    static const uint8_t pages[3] = { 4, 8, 5 }, banks[3] = { 1, 0, 2 };
+    const z80_t *z = &s.cpu;
+    const uint8_t r = z80_get_r(z);
+    memset(file, 0, 100);
+    file[0] = z->af.b.h; file[1] = z->af.b.l;
+    put(2, z->bc.w); put(4, z->hl.w); put(6, version == 1 ? z->pc.w : 0); put(8, z->sp.w);
+    file[10] = z->i; file[11] = r & 0x7f;
+    file[12] = r >> 7 | s.border << 1 | (version == 1 && packed ? 0x20 : 0);
+    put(13, z->de.w); put(15, z->bc2.w); put(17, z->de2.w); put(19, z->hl2.w);
+    file[21] = z->af2.b.h; file[22] = z->af2.b.l;
+    put(23, z->iy.w); put(25, z->ix.w);
+    file[27] = z->iff1; file[28] = z->iff2; file[29] = z->im;
+    int n = 30;
+    if (version == 1) {
+        if (!packed) { memcpy(file + n, s.ram, 0xc000); return n + 0xc000; }
+        n += pack(file + n, s.ram, 0xc000);
+        memcpy(file + n, "\0\xed\xed\0", 4);
+        return n + 4;
+    }
+    int extra = version == 2 ? 23 : 54;
+    put(30, extra);
+    put(32, z->pc.w);
+    n = 32 + extra;
+    for (int i = 0; i < 3; i++) {
+        int size = 0x4000;
+        if (packed) size = pack(file + n + 3, s.ram + banks[i] * 0x4000, 0x4000);
+        else memcpy(file + n + 3, s.ram + banks[i] * 0x4000, 0x4000);
+        put(n, packed ? size : 0xffff);
+        file[n + 2] = pages[i];
+        n += 3 + size;
+    }
+    return n;
+}
+
+static void check_snapshot(const char *what, int size, bool z80_format)
+{
+    const char *problem = snapshot_read(&snap, file, size, z80_format);
+    const z80_t *a = &s.cpu, *b = &snap.cpu;
+    if (problem) printf("  %s: %s\n", what, problem);
+    count++;
+    int same = !problem && a->af.w == b->af.w && a->bc.w == b->bc.w && a->de.w == b->de.w && a->hl.w == b->hl.w
+        && a->ix.w == b->ix.w && a->iy.w == b->iy.w && a->sp.w == b->sp.w && a->pc.w == b->pc.w && a->af2.w == b->af2.w
+        && a->bc2.w == b->bc2.w && a->de2.w == b->de2.w && a->hl2.w == b->hl2.w && a->i == b->i && a->im == b->im
+        && z80_get_r(a) == z80_get_r(b) && a->iff1 == b->iff1 && a->iff2 == b->iff2 && s.border == snap.border;
+    if (!z80_format) put(0, 0), memcpy(file, s.ram + s.cpu.sp.w - 2 - 0x4000, 2), memcpy(snap.ram + s.cpu.sp.w - 2 - 0x4000, file, 2);
+    same = same && !memcmp(s.ram, snap.ram, 0xc000);
+    if (same) return;
+    failed++;
+    printf("  %s: not the same\n", what);
+}
+
+static void snapshots(const char *games)
+{
+    // A machine that has booted, with something in every register
+    spectrum_init(&s, ROM48);
+    frames(200);
+    for (int i = 0x4000; i < 0xb000; i++) s.ram[i] = i % 7 < 3 ? 0xed : i % 700 < 300 ? 0 : i >> 3;
+    s.cpu.ix.w = 0x1234; s.cpu.af2.w = 0x5678; s.cpu.bc2.w = 0x9abc; s.cpu.de2.w = 0xdef1;
+    z80_set_r(&s.cpu, 0xa5);
+    s.border = 3;
+    check_snapshot(".sna", make_sna(), false);
+    for (int v = 1; v <= 3; v++)
+        for (int packed = 0; packed < 2; packed++) {
+            char what[40];
+            sprintf(what, ".z80 version %d%s", v, packed ? ", packed" : "");
+            check_snapshot(what, make_z80(v, packed), true);
+        }
+
+    static snapshot_t now;
+    snapshot_take(&now, &s);
+    snapshot_write_z80(file, &now);
+    check_snapshot("our own .z80", SNAPSHOT_Z80_SIZE, true);
+    s.cpu.halted = true;                                      // it must come back to the HALT itself
+    snapshot_take(&now, &s);
+    snapshot_write_z80(file, &now);
+    s.cpu.halted = false;
+    s.cpu.pc.w--;
+    check_snapshot("our own .z80, in a HALT", SNAPSHOT_Z80_SIZE, true);
+    s.cpu.pc.w++;
+
+    // It goes on from there
+    static spectrum_t was;
+    was = s;
+    int size = make_z80(3, 1);
+    snapshot_read(&snap, file, size, true);
+    spectrum_init(&s, ROM48);
+    snapshot_restore(&s, &snap);
+    frames(20);
+    check_text(23, "\x7f 1982 Sinclair Research Ltd");
+    check("its border", pixel(0, 0), 3);
+    key(5, 0, -1, 0);                                         // P: PRINT
+    check("and takes keys", !strncmp(text(23), "PRINT", 5) || !strncmp(text(22), "PRINT", 5), 1);
+
+    // Files cut short, at every length, and with bytes changed: refused or loaded, never a crash
+    int taken = 0;
+    s = was;
+    for (int v = 1; v <= 3; v++) {
+        size = make_z80(v, 1);
+        for (int n = 0; n < size; n += n < 200 ? 1 : 97) taken += !snapshot_read(&snap, file, n, true);
+    }
+    size = make_sna();
+    for (int n = 0; n < size; n += 97) taken += !snapshot_read(&snap, file, n, false);
+    check("files cut short that were taken", taken, 0);
+    srand(1);
+    size = make_z80(3, 1);
+    for (int i = 0; i < 3000; i++) {
+        int at = i & 1 ? rand() % 100 : rand() % size, old = file[at];
+        file[at] = rand();
+        snapshot_read(&snap, file, size, true);
+        file[at] = old;
+    }
+    make_z80(2, 1);
+    file[34] = 3;
+    check("128K .z80", strstr(snapshot_read(&snap, file, size, true), "128K") != NULL, 1);
+    check("128K .sna", strstr(snapshot_read(&snap, file, 131103, false), "128K") != NULL, 1);
+
+    // The user's own, if they are here (not in git)
+    for (int z = 0; z < 2; z++) {
+        char path[600];
+        snprintf(path, sizeof path, "%s/MANIC.%s", games, z ? "Z80" : "SNA");
+        FILE *f = fopen(path, "rb");
+        if (!f) { printf("no %s: not tested\n", path); continue; }
+        size = fread(file, 1, sizeof file, f);
+        fclose(f);
+        check(path, snapshot_read(&snap, file, size, z) == NULL, 1);
+        spectrum_init(&s, ROM48);
+        snapshot_restore(&s, &snap);
+        frames(100);
+        save(z ? "manic_z80.ppm" : "manic_sna.ppm");
+        s.keys[6] = 1;                                        // ENTER starts the game
+        frames(10);
+        s.keys[6] = 0;
+        frames(150);
+        save(z ? "manic_z80_game.ppm" : "manic_sna_game.ppm");
+    }
+}
+
+int main(int argc, char **argv)
 {
     // ---- BASIC
     spectrum_init(&s, ROM48);
@@ -253,6 +433,8 @@ int main(void)
         for (int x = 0; x < SCREEN_W; x++) crooked += pixel(x, y) != pixel(x, 0);
     check("stripe edges on a border line", edges, 2);
     check("crooked stripe pixels", crooked, 0);
+
+    snapshots(argc > 1 ? argv[1] : ".");
 
     printf("Spectrum: %d checks, %d failed\n", count, failed);
     return failed != 0;

@@ -95,17 +95,33 @@ PowerShell. Tell the user before every upload.
 
 ## Menu and settings
 - A tap on the picture brings down the bar: Games, Keyboard, Joystick, Settings, Reset (asks first).
-  Pages (Settings, later Games) fill the screen, and the Spectrum waits meanwhile.
+  Pages (Settings, Games) fill the screen, and the Spectrum waits meanwhile.
 - `src/menu.c`, `gfx.c`, `settings.c`: plain C; `test/menu/run.py` tests them and saves the screens as
   PNGs. The fonts and icons are `src/font.bin` (`tools/font.py`, needs Pillow; the icons are drawn there).
 - Look (user, 2026-12-26): TouchDuino's blue glass, 3D buttons, icons, and the Spectrum's stripes on
   the right. New pages and buttons use the same (`gfx_glass`, `face`, `gfx_stripes`).
 - **To add a setting:** a line in the enum (`settings.h`) and one in the table (`settings.c`); the page
   shows it by itself. Planned: joystick type, own keys and size; model; tape speed; AY stereo; I2C pads.
-- They are to be saved in `zx-touch7.cfg` on the SD card, not in flash: flash writes can disturb the LCD.
+- Saved in `zx-touch7.cfg` on the SD card when the page closes, not in flash: flash writes can disturb the LCD.
 - A change of volume beeps: `ui_take_beep`, played by the Spectrum task while it is paused (only that task
   writes sound). The White level row has a preview in the real level (`setting_white`).
 - `display_panels`: pictures in PSRAM over the top and bottom of the Spectrum's.
+
+## SD card and Games page
+- `src/storage.c`: SPI at 20 MHz, FAT32. CS is on the expander, so ESP-IDF gets `SDSPI_SLOT_NO_CS`: we give the
+  card its first clocks with CS high, then keep it low (nothing else is on that bus). Opening Games checks
+  the card again, so it can be changed.
+- `src/files.c` lists a folder; the page starts in `/games` if the card has it, else at its root (the user's
+  card has folders 0 FAV, 123, a to z there). Tapes are shown greyed out until they can be loaded.
+- `components/spectrum/snapshot.c`: reads 48K `.sna` and `.z80` (versions 1-3), refuses 128K ones, writes `.z80`.
+  Loaded into PSRAM on core 0, then taken over by the Spectrum's task between two frames.
+
+## PC link: use it to test on the board
+- `tools/link.py` (its help lists the commands) over the USB socket, `src/link.c` on the board: load and save
+  snapshots, registers, peek / poke, keys, touches, `screen` (the Spectrum) and `lcd` (everything, menus
+  included) as PNG. Several commands in one call. Opening the port this way does not reset the board.
+- No 5-second log line means that a menu page is open: the Spectrum waits then.
+- A 5-frame key press is too short for Manic Miner's title screen; `key` holds for 10.
 
 ## Joysticks and I2C (agreed 2026-12-26)
 - On-screen joystick in the side borders: Kempston, Sinclair 1 and 2, Cursor, own keys.
@@ -125,7 +141,9 @@ must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved o
 - [x] Touch keyboard (GT911)
 - [x] Beeper through the DAC (heard on the board 2026-12-26)
 - [x] Menu bar and settings
-- [ ] Load games from SD (.tap / .tzx / .z80 / .sna)
+- [x] SD card, saved settings, Games page, 48K .sna / .z80
+- [x] PC link
+- [ ] Tapes from SD (.tap / .tzx)
 - [ ] On-screen joystick
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
 

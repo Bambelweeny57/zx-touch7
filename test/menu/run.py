@@ -18,7 +18,14 @@ ZIG = os.environ.get("ZIG", "D:/Github/Tools/zig/ziglang/zig.exe")
 OUT.mkdir(exist_ok=True)
 exe = OUT / "menu_test.exe"
 subprocess.run([ZIG, "cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-I", SRC, "-o", exe, HERE / "menu_test.c",
-                SRC / "menu.c", SRC / "gfx.c", SRC / "settings.c"], check=True)
+                SRC / "menu.c", SRC / "gfx.c", SRC / "settings.c", SRC / "files.c"], check=True)
+fav = OUT / "card" / "games" / "01 FAV"          # an SD card
+fav.mkdir(parents=True, exist_ok=True)
+for name in ["MANIC.SNA", "MANIC.TAP", "manic.z80", "notes.txt"]:
+    (fav / name).touch()
+(OUT / "card" / "games" / "02 EMPTY").mkdir(exist_ok=True)
+for i in range(20):
+    (fav.parent / f"Game {i:02d} with a rather long name, the 48K version.z80").touch()
 code = subprocess.run([exe, SRC / "font.bin"], cwd=OUT).returncode
 for f in OUT.glob("*.ppm"):
     png(f)

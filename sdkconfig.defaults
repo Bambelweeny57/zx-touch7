@@ -11,3 +11,5 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_LCD_RGB_RESTART_IN_VSYNC=y
 # Console on the ESP32's own USB ("USB" socket): UART0's pins (43, 44) are for the DAC
 CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
+# Long file names on the SD card
+CONFIG_FATFS_LFN_HEAP=y

@@ -1,6 +1,7 @@
 #include "settings.h"
 #include "gfx.h"
 #include <stdio.h>
+#include <string.h>
 
 #define CHOICES(...) (const char *const[]){ __VA_ARGS__ }, sizeof((const char *const[]){ __VA_ARGS__ }) / sizeof(char *)
 
@@ -40,6 +41,30 @@ int setting_white(void)
 {
     static const uint8_t levels[] = { 0xd7, 0xe3, 0xef };
     return levels[values[SET_WHITE]];
+}
+
+bool settings_load(const char *path)
+{
+    char line[80], key[32];
+    int value;
+    FILE *f = fopen(path, "r");
+    if (!f) return false;
+    while (fgets(line, sizeof line, f)) {
+        if (sscanf(line, " %31[^= ] = %d", key, &value) != 2) continue;
+        for (int i = 0; i < SETTINGS_COUNT; i++)
+            if (!strcmp(key, settings_info[i].key)) setting_set(i, value);
+    }
+    fclose(f);
+    return true;
+}
+
+bool settings_save(const char *path)
+{
+    FILE *f = fopen(path, "w");
+    if (!f) return false;
+    bool good = true;
+    for (int i = 0; i < SETTINGS_COUNT; i++) good &= fprintf(f, "%s=%d\n", settings_info[i].key, values[i]) > 0;
+    return !fclose(f) && good;
 }
 
 unsigned settings_changes(void) { return changes; }
