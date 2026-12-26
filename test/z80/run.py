@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-SRC = HERE.parents[1] / "src" / "z80"
+SRC = HERE.parents[1] / "components" / "z80"
 DATA = HERE / "data"
 ZIG = os.environ.get("ZIG", "D:/Github/Tools/zig/ziglang/zig.exe")
 FUSE = "https://raw.githubusercontent.com/FuseEmulator/fuse-emulator-svn/HEAD/fuse/z80/tests/"

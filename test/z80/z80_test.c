@@ -1,4 +1,4 @@
-// Tests the Z80 core (src/z80) on the PC. Built and run by run.py:
+// Tests the Z80 core (components/z80) on the PC. Built and run by run.py:
 //   z80_test sst file.json...           SingleStepTests: registers, flags, WZ, Q, RAM and the bus on
 //                                       every T-state
 //   z80_test fuse tests.in tests.expected   FUSE's tests: the same, with FUSE's list of bus events

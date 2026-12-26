@@ -1,8 +1,11 @@
 #include "display.h"
 #include "board.h"
 #include "expander.h"
+#include "spectrum.h"
+#include <string.h>
 #include "esp_attr.h"
 #include "esp_check.h"
+#include "esp_cpu.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_rgb.h"
 #include "esp_timer.h"
@@ -22,11 +25,14 @@
 #define H_FRONT     (H_TOTAL - LCD_W - H_PULSE - H_BACK)
 #define V_FRONT     (V_TOTAL - LCD_H - V_PULSE - V_BACK)
 
-#define BOUNCE_LINES 10             // must divide LCD_H; two such buffers in internal RAM
+#define BOUNCE_LINES 10             // even, and must divide LCD_H; two such buffers in internal RAM
 
 static const char *TAG = "display";
-static uint16_t *fb;
-static TaskHandle_t waiter;
+static const uint32_t *volatile next_screen;    // to show from the next refresh
+static const uint32_t *shown;                   // being shown
+static TaskHandle_t volatile waiter;            // in display_show
+static uint32_t two_pixels[256][2];             // a byte of screen (2 pixels) as 4 LCD pixels
+static uint32_t draw_cycles;
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static display_stats_t stats = { .min_us = UINT32_MAX };
 
@@ -42,14 +48,47 @@ static bool IRAM_ATTR on_vsync(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_p
     stats.last_us = now;
     stats.frames++;
     portEXIT_CRITICAL_ISR(&lock);
+    return false;
+}
+
+// The driver wants the next BOUNCE_LINES lines, from pixel pos on
+static bool IRAM_ATTR on_bounce_empty(esp_lcd_panel_handle_t panel, void *buf, int pos, int bytes, void *ctx)
+{
+    uint32_t start = esp_cpu_get_cycle_count();
     BaseType_t woken = pdFALSE;
-    vTaskNotifyGiveFromISR(waiter, &woken);
+    if (pos == 0 && shown != next_screen) {
+        shown = next_screen;
+        if (waiter) vTaskNotifyGiveFromISR(waiter, &woken);
+    }
+    const uint8_t *in = (const uint8_t *)(shown + pos / LCD_W / 2 * SCREEN_LINE_WORDS);
+    uint32_t *out = buf;
+    for (int left = bytes; left > 0; left -= 2 * LCD_W * 2) {
+        for (int i = 0; i < SCREEN_W / 2; i++) {
+            const uint32_t *p = two_pixels[*in++];
+            *out++ = p[0];
+            *out++ = p[1];
+        }
+        memcpy(out, out - LCD_W / 2, LCD_W * 2);
+        out += LCD_W / 2;
+    }
+    draw_cycles += esp_cpu_get_cycle_count() - start;
     return woken == pdTRUE;
 }
 
-esp_err_t display_init(void)
+static uint32_t lcd_pixel_twice(int c)          // 0-7 + 8 for BRIGHT; bits are G R B
 {
-    waiter = xTaskGetCurrentTaskHandle();
+    int v = c & 8 ? 0xff : 0xd7;
+    uint32_t p = (c & 2 ? v >> 3 << 11 : 0) | (c & 4 ? v >> 2 << 5 : 0) | (c & 1 ? v >> 3 : 0);
+    return p | p << 16;
+}
+
+esp_err_t display_init(const uint32_t *screen)
+{
+    shown = next_screen = screen;
+    for (int v = 0; v < 256; v++) {
+        two_pixels[v][0] = lcd_pixel_twice(v & 15);
+        two_pixels[v][1] = lcd_pixel_twice(v >> 4);
+    }
 
     ESP_RETURN_ON_ERROR(expander_write(0, EXIO_LCD_RST | EXIO_BACKLIGHT), TAG, "reset");
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -72,29 +111,29 @@ esp_err_t display_init(void)
         },
         .data_width = 16,
         .bits_per_pixel = 16,
-        .num_fbs = 1,
         .bounce_buffer_size_px = LCD_W * BOUNCE_LINES,
-        .psram_trans_align = 64,
         .hsync_gpio_num = PIN_LCD_HSYNC,
         .vsync_gpio_num = PIN_LCD_VSYNC,
         .de_gpio_num = PIN_LCD_DE,
         .pclk_gpio_num = PIN_LCD_PCLK,
         .disp_gpio_num = -1,
         .data_gpio_nums = PINS_LCD_DATA,
-        .flags.fb_in_psram = 1,
+        .flags.no_fb = 1,
     };
     esp_lcd_panel_handle_t panel;
     ESP_RETURN_ON_ERROR(esp_lcd_new_rgb_panel(&cfg, &panel), TAG, "new panel");
-    const esp_lcd_rgb_panel_event_callbacks_t cbs = { .on_vsync = on_vsync };
+    const esp_lcd_rgb_panel_event_callbacks_t cbs = { .on_vsync = on_vsync, .on_bounce_empty = on_bounce_empty };
     ESP_RETURN_ON_ERROR(esp_lcd_rgb_panel_register_event_callbacks(panel, &cbs, NULL), TAG, "callbacks");
-    ESP_RETURN_ON_ERROR(esp_lcd_rgb_panel_get_frame_buffer(panel, 1, (void **)&fb), TAG, "frame buffer");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(panel), TAG, "panel reset");
     return esp_lcd_panel_init(panel);
 }
 
-uint16_t *display_fb(void) { return fb; }
-
-void display_wait_vsync(void) { ulTaskNotifyTake(pdTRUE, portMAX_DELAY); }
+void display_show(const uint32_t *screen)
+{
+    waiter = xTaskGetCurrentTaskHandle();
+    next_screen = screen;
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+}
 
 float display_nominal_hz(void) { return (float)PCLK_HZ / (H_TOTAL * V_TOTAL); }
 
@@ -104,5 +143,7 @@ void display_get_stats(display_stats_t *s)
     *s = stats;
     stats.min_us = UINT32_MAX;
     stats.max_us = 0;
+    s->draw_us = draw_cycles / CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ;
+    draw_cycles = 0;
     portEXIT_CRITICAL(&lock);
 }
