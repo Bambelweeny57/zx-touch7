@@ -1,4 +1,4 @@
-// zx-touch7 - a ZX Spectrum 48K on the LCD, with a menu and a touch keyboard
+// zx-touch7 - a ZX Spectrum 48K or 128K on the LCD, with a menu and a touch keyboard
 #include <stdio.h>
 #include <string.h>
 #include "audio.h"
@@ -29,12 +29,30 @@ static void *internal_ram(size_t size)
     return p;
 }
 
+// The Spectrum's memory, bank by bank: in internal RAM as long as there is plenty of that, the rest in
+// PSRAM, which is as quick while what is used of it fits in the cache
+static void find_memory(spectrum_memory_t *m)
+{
+    enum { KEEP = 40 * 1024, QUICK = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT };
+    static const uint8_t order[8] = BANK_ORDER;
+    *m = (spectrum_memory_t){ rom_48, { rom_128[0], rom_128[1] }, internal_ram(ROM_SIZE), { 0 } };
+    int quick = 0;
+    for (int i = 0; i < 8; i++) {
+        uint8_t *p = i < 3 || heap_caps_get_free_size(QUICK) > KEEP + BANK_SIZE ? heap_caps_malloc(BANK_SIZE, QUICK) : NULL;
+        quick += p != NULL;
+        if (!p) p = heap_caps_malloc(BANK_SIZE, MALLOC_CAP_SPIRAM);
+        if (!p) abort();
+        m->bank[order[i]] = p;
+    }
+    ESP_LOGI(TAG, "%d of the 8 banks in internal RAM", quick);
+}
+
 // Text over the Spectrum's picture, in its own letters: white on black, col and row in characters
-static void screen_text(uint32_t *screen, const uint8_t *rom, int col, int row, const char *s)
+static void screen_text(uint32_t *screen, int col, int row, const char *s)
 {
     for (; *s && col < SCREEN_LINE_WORDS; s++, col++)
         for (int y = 0; y < 8; y++) {
-            uint8_t bits = rom[0x3d00 + ((*s & 0x7f) - 32) * 8 + y];
+            uint8_t bits = rom_48[0x3d00 + ((*s & 0x7f) - 32) * 8 + y];
             uint32_t word = 0;
             for (int x = 0; x < 8; x++)
                 if (bits & (0x80 >> x)) word |= 0xfu << (x * 4);
@@ -61,10 +79,11 @@ static void skip_frames(spectrum_t *s)
 // The Spectrum, on core 1: a frame, then wait for the LCD to take it
 static void spectrum_task(void *arg)
 {
-    uint8_t *rom = internal_ram(ROM_SIZE);      // quicker there than in flash
-    memcpy(rom, rom_48, ROM_SIZE);
     spectrum_t *s = internal_ram(sizeof *s);
-    spectrum_init(s, rom);
+    spectrum_memory_t memory;
+    find_memory(&memory);
+    spectrum_init(s, &memory);
+    int machine = 0;                            // as the setting was last: 1 is a 128K
     ESP_LOGI(TAG, "internal RAM left: %u bytes, largest block %u",
              (unsigned)heap_caps_get_free_size(MALLOC_CAP_INTERNAL),
              (unsigned)heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL));
@@ -92,11 +111,24 @@ static void spectrum_task(void *arg)
             total_us = max_us = frames = speed_us = speed_frames = 0;
             speed_start = esp_timer_get_time();
         }
-        if (ui_take_reset()) spectrum_reset(s);
+        // A snapshot brings its own machine; the setting counts again from the next reset or tape
+        const bool new_reset = ui_take_reset();
         const snapshot_t *snapshot = ui_take_snapshot();
-        if (snapshot) snapshot_restore(s, snapshot);
         tape_t *tape = ui_take_tape();
+        if (new_reset || tape || machine != setting(SET_MACHINE)) {
+            machine = setting(SET_MACHINE);
+            audio_pause();                      // this takes a moment
+            spectrum_set_model(s, machine);
+        }
+        if (snapshot) {
+            audio_pause();
+            snapshot_restore(s, snapshot);
+        }
         if (tape) spectrum_load_tape(s, tape);
+        if (s->ay.stereo != setting(SET_STEREO)) {
+            s->ay.stereo = setting(SET_STEREO);
+            ay_update(&s->ay);
+        }
         s->tape_fast = !setting(SET_TAPE_SPEED);
         ui_get_keys(s->keys, &s->kempston);
         link_serve(s, screens[back ^ 1]);
@@ -104,6 +136,9 @@ static void spectrum_task(void *arg)
         if (s->tape_on != tape_was_on) ESP_LOGI(TAG, "tape %s", s->tape_on ? "plays" : "stops");
         tape_was_on = s->tape_on;
         const bool hurry = s->tape_fast && (s->typing || (s->tape_on && s->listen_quiet < 2));
+        static bool was_128;
+        if (s->is_128 != was_128) ESP_LOGI(TAG, "now a %s", s->is_128 ? "128K" : "48K");
+        was_128 = s->is_128;
         if (hurry) skip_frames(s);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);
@@ -118,7 +153,7 @@ static void spectrum_task(void *arg)
             speed_start += took;
             speed_us = speed_frames = 0;
         }
-        if (setting(SET_SPEED)) screen_text(screens[back], rom, 1, 28, speed);
+        if (setting(SET_SPEED)) screen_text(screens[back], 1, 28, speed);
         display_show(screens[back]);            // first: it keeps the time for the sound as well
         if (hurry) {                            // no sound, and nothing to measure
             audio_pause();

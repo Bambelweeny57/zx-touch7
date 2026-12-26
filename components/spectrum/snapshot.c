@@ -1,17 +1,27 @@
 #include "snapshot.h"
 #include <string.h>
 
-#define NEEDS_128K  "Needs a 128K Spectrum"
 #define DAMAGED     "That file is damaged"
-#define UNKNOWN     "Not a 48K snapshot"
+#define UNKNOWN     "Not a 48K or 128K snapshot"
+
+static const uint8_t order[8] = BANK_ORDER;
+
+static uint8_t *bank_of(snapshot_t *s, int bank)
+{
+    int i = 0;
+    while (order[i] != bank) i++;
+    return s->ram + i * BANK_SIZE;
+}
 
 static uint16_t word(const uint8_t *p) { return p[0] | p[1] << 8; }
 
 static const char *read_sna(snapshot_t *out, const uint8_t *f, size_t size)
 {
-    enum { HEAD = 27, SIZE_48K = HEAD + 0xc000 };
-    if (size == 131103 || size == 147487) return NEEDS_128K;
-    if (size != SIZE_48K) return size < SIZE_48K ? DAMAGED : UNKNOWN;
+    enum { HEAD = 27, SIZE_48K = HEAD + 0xc000, SIZE_128K = SIZE_48K + 4 + 5 * BANK_SIZE };
+    // For a 128K: banks 5, 2 and the one paged in, then PC, port 7ffdh and the rest in order. With 5 or 2
+    // paged in, that is there twice
+    out->is_128 = size == SIZE_128K || size == SIZE_128K + BANK_SIZE;
+    if (size != SIZE_48K && !out->is_128) return size < SIZE_128K ? DAMAGED : UNKNOWN;
     z80_t *z = &out->cpu;
     z->i = f[0];
     z->hl2.w = word(f + 1);
@@ -29,6 +39,22 @@ static const char *read_sna(snapshot_t *out, const uint8_t *f, size_t size)
     z->sp.w = word(f + 23);
     z->im = f[25];
     out->border = f[26];
+    if (out->is_128) {
+        const uint8_t *rest = f + SIZE_48K + 4;
+        const int paged = f[SIZE_48K + 2] & 7;
+        if (size != SIZE_128K + (paged == 5 || paged == 2 ? BANK_SIZE : 0)) return DAMAGED;
+        z->pc.w = word(f + SIZE_48K);
+        out->page = f[SIZE_48K + 2];
+        memcpy(bank_of(out, 5), f + HEAD, BANK_SIZE);
+        memcpy(bank_of(out, 2), f + HEAD + BANK_SIZE, BANK_SIZE);
+        memcpy(bank_of(out, paged), f + HEAD + 2 * BANK_SIZE, BANK_SIZE);
+        for (int bank = 0; bank < 8; bank++) {
+            if (bank == 5 || bank == 2 || bank == paged) continue;
+            memcpy(bank_of(out, bank), rest, BANK_SIZE);
+            rest += BANK_SIZE;
+        }
+        return NULL;
+    }
     memcpy(out->ram, f + HEAD, 0xc000);
     // PC is on the stack
     if (z->sp.w < 0x4000 || z->sp.w == 0xffff) return DAMAGED;
@@ -97,8 +123,16 @@ static const char *read_z80(snapshot_t *out, const uint8_t *f, size_t size)
     if (extra != 23 && extra != 54 && extra != 55) return UNKNOWN;
     if (size < 32 + extra) return DAMAGED;
     z->pc.w = word(f + 32);
-    const int model = f[34];                        // 3 is a 128K in version 2, a 48K + MGT in version 3
-    if (model > 1 && !(model == 3 && extra > 23)) return model >= 3 && model <= 13 ? NEEDS_128K : UNKNOWN;
+    // 3 is a 128K in version 2, a 48K + MGT in version 3. The +2, +3 and Pentagon are taken for a 128K
+    const int model = f[34];
+    const bool is_48k = model <= 1 || (model == 3 && extra > 23);
+    out->is_128 = !is_48k && ((model >= 3 && model <= 9) || model == 12 || model == 13);
+    if (!is_48k && !out->is_128) return UNKNOWN;
+    if (out->is_128) {
+        out->page = f[35];
+        out->ay_selected = f[38];
+        memcpy(out->ay_reg, f + 39, 16);
+    }
 
     int pages = 0;
     for (size_t at = 32 + extra; at < size;) {
@@ -109,17 +143,19 @@ static const char *read_z80(snapshot_t *out, const uint8_t *f, size_t size)
         if (!packed) n = 0x4000;
         at += 3;
         if (n > size - at) return DAMAGED;
-        int bank = page == 8 ? 0 : page == 4 ? 1 : page == 5 ? 2 : -1;     // the others are ROMs
+        // The others are ROMs
+        int bank = out->is_128 ? (page >= 3 && page <= 10 ? page - 3 : -1) : page == 8 ? 5 : page == 4 ? 2 : page == 5 ? 0 : -1;
         if (bank >= 0) {
-            uint8_t *to = out->ram + bank * 0x4000;
+            uint8_t *to = bank_of(out, bank);
             if (!packed) memcpy(to, f + at, 0x4000);
             else if (!unpack(to, 0x4000, f + at, n)) return DAMAGED;
             pages |= 1 << bank;
         }
         at += n;
     }
+    if (out->is_128) return pages == 0xff ? NULL : DAMAGED;
     const bool is_16k = f[37] & 0x80;
-    return pages == 7 || (is_16k && pages & 1) ? NULL : DAMAGED;
+    return pages == (1 << 5 | 1 << 2 | 1 << 0) || (is_16k && pages & 1 << 5) ? NULL : DAMAGED;
 }
 
 const char *snapshot_read(snapshot_t *out, const uint8_t *file, size_t size, bool z80_format)
@@ -133,10 +169,18 @@ const char *snapshot_read(snapshot_t *out, const uint8_t *file, size_t size, boo
 
 void snapshot_restore(spectrum_t *s, const snapshot_t *from)
 {
+    if (s->is_128 != from->is_128) spectrum_set_model(s, from->is_128);
     s->cpu = from->cpu;
     s->tape_on = false;
     s->typing = 0;
-    memcpy(s->ram, from->ram, sizeof s->ram);
+    for (int i = 0; i < (from->is_128 ? 8 : 3); i++) memcpy(s->memory.bank[order[i]], from->ram + i * BANK_SIZE, BANK_SIZE);
+    spectrum_page(s, from->page);
+    ay_reset(&s->ay);
+    for (int i = 0; i < 16 && from->is_128; i++) {
+        s->ay.selected = i;
+        ay_write(&s->ay, from->ay_reg[i]);
+    }
+    s->ay.selected = from->ay_selected;
     s->border = s->out_fe = from->border;
 }
 
@@ -144,7 +188,11 @@ void snapshot_take(snapshot_t *out, const spectrum_t *s)
 {
     out->cpu = s->cpu;
     out->border = s->border;
-    memcpy(out->ram, s->ram, sizeof s->ram);
+    out->is_128 = s->is_128;
+    out->page = s->page;
+    out->ay_selected = s->ay.selected;
+    memcpy(out->ay_reg, s->ay.reg, 16);
+    for (int i = 0; i < (s->is_128 ? 8 : 3); i++) memcpy(out->ram + i * BANK_SIZE, s->memory.bank[order[i]], BANK_SIZE);
 }
 
 static uint8_t *put(uint8_t *to, uint16_t v)
@@ -154,9 +202,9 @@ static uint8_t *put(uint8_t *to, uint16_t v)
     return to + 2;
 }
 
-void snapshot_write_z80(uint8_t file[SNAPSHOT_Z80_SIZE], const snapshot_t *from)
+size_t snapshot_write_z80(uint8_t file[SNAPSHOT_Z80_MAX], const snapshot_t *from)
 {
-    static const uint8_t pages[3] = { 8, 4, 5 };
+    static const uint8_t pages_48[3] = { 8, 4, 5 };
     const z80_t *z = &from->cpu;
     const uint8_t r = z80_get_r(z);
     uint8_t *f = file;
@@ -183,13 +231,20 @@ void snapshot_write_z80(uint8_t file[SNAPSHOT_Z80_SIZE], const snapshot_t *from)
     *f++ = z->im;
     f = put(f, 54);
     put(f, z->pc.w - z->halted);                    // back on the HALT, to do it again
-    put(file + 55, 17471);                          // the time: the start of a frame
+    if (from->is_128) {
+        file[34] = 4;
+        file[35] = from->page;
+        file[38] = from->ay_selected;
+        memcpy(file + 39, from->ay_reg, 16);
+    }
+    put(file + 55, from->is_128 ? 17726 : 17471);   // the time: the start of a frame
     file[57] = 3;
     f = file + 32 + 54;
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < (from->is_128 ? 8 : 3); i++) {
         f = put(f, 0xffff);                         // not packed
-        *f++ = pages[i];
-        memcpy(f, from->ram + i * 0x4000, 0x4000);
-        f += 0x4000;
+        *f++ = from->is_128 ? order[i] + 3 : pages_48[i];
+        memcpy(f, from->ram + i * BANK_SIZE, BANK_SIZE);
+        f += BANK_SIZE;
     }
+    return f - file;
 }

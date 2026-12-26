@@ -3,7 +3,7 @@
 #include <string.h>
 #include "keyboard.h"
 #include "spectrum.h"
-#include "../../src/roms/roms.h"
+#include "../machine.h"
 
 static keyboard_t k;
 static int count, failed, next_id;
@@ -119,17 +119,17 @@ int main(void)
     check("then both off", k.lit != 0, 0);
 
     // Type 10 BORDER 1: PRINT "HI", RUN it, all by single taps
-    spectrum_init(&s, ROM48);
+    new_machine(&s, false);
     frames(120);
     static const int typing[] = { ONE, ZERO, B, ONE, SYM, Z, P, SYM, P, CAPS, H, CAPS, I, SYM, P, ENTER, R, ENTER };
     for (unsigned i = 0; i < sizeof typing / sizeof *typing; i++) tap(typing[i]);
     frames(20);
     check("BORDER 1 typed and run", s.border, 1);
-    check("H printed", !memcmp((uint8_t[]){ s.ram[0], s.ram[0x100], s.ram[0x200], s.ram[0x300] }, ROM48 + 0x3d00 + ('H' - 32) * 8, 4), 1);
+    check("H printed", !memcmp((uint8_t[]){ ram[0], ram[0x100], ram[0x200], ram[0x300] }, ROM48 + 0x3d00 + ('H' - 32) * 8, 4), 1);
     // E mode by single taps: CAPS, SYMBOL, then SYMBOL + X... seen in MODE (5C41h)
     tap(CAPS);
     tap(SYM);
-    check("E mode", s.ram[0x5c41 - 0x4000], 1);
+    check("E mode", ram[0x5c41 - 0x4000], 1);
 
     printf("keyboard: %d checks, %d failed\n", count, failed);
     return failed != 0;

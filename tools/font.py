@@ -125,8 +125,29 @@ def down(d, s):
     d.line(s(6, 11, 16, 21, 26, 11), fill=255, width=int(4.4 * U), joint="curve")
 
 
+def chip(d, s):
+    for i in range(4):
+        d.rectangle(s(1.5, 6.4 + i * 5.4, 30.5, 9.4 + i * 5.4), fill=255)
+    d.rectangle(s(6, 0, 26, 32), fill=0)
+    d.rounded_rectangle(s(7.6, 2, 24.4, 30), 2 * U, fill=255)
+    d.ellipse(s(13, -1, 19, 5), fill=0)
+
+
+def notes(d, s):
+    d.polygon(s(10, 6, 28, 2, 28, 8, 10, 12), fill=255)
+    d.rectangle(s(10, 6, 12.8, 25), fill=255)
+    d.rectangle(s(25.2, 3, 28, 21), fill=255)
+    d.ellipse(s(3, 20.5, 12.8, 29), fill=255)
+    d.ellipse(s(18.2, 16.5, 28, 25), fill=255)
+
+
+def repeat(d, s):                       # shots: a dot, and two more behind it
+    for x, r in ((23, 7), (11, 4.6), (3.6, 2.8)):
+        d.ellipse(s(x - r, 16 - r, x + r, 16 + r), fill=255)
+
+
 ICONS = [cassette, keyboard, joystick, gear, reset, speaker, sun, gauge, tick, left, right,
-         folder, play, up, down]   # 1, 2...: src/gfx.h
+         folder, play, up, down, chip, notes, repeat]   # 1, 2...: src/gfx.h
 
 
 def pack(img):                          # 4 bits a pixel, the left one in the high half

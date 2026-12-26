@@ -66,6 +66,24 @@ int main(int argc, char **argv)
 
     uint8_t m[8] = { 0 };
     check("Kempston", joystick_keys(JOY_UP | JOY_FIRE, m), 0x18);
+    // Auto fire, held for a second: 50 frames
+    static const int shots[5] = { 1, 5, 9, 13, 25 };       // 3 + 3 frames: 8.3, and the ninth has begun
+    for (int speed = 0; speed < 5; speed++) {
+        setting_set(SET_AUTO_FIRE, speed);
+        int count = 0, n = 0, was = 0;
+        joystick_auto_fire(0, &count);
+        for (int i = 0; i < 50; i++) {
+            const int now = joystick_auto_fire(JOY_LEFT | JOY_FIRE, &count);
+            check("the stick is left alone", now & JOY_LEFT, JOY_LEFT);
+            n += !was && now & JOY_FIRE;
+            was = now & JOY_FIRE;
+        }
+        check("shots in a second", n, shots[speed]);
+        joystick_auto_fire(0, &count);
+        check("a tap fires at once", joystick_auto_fire(JOY_FIRE, &count), JOY_FIRE);
+        check("and only then", joystick_auto_fire(0, &count), 0);
+    }
+    setting_set(SET_AUTO_FIRE, 0);
     for (int i = 0; i < 8; i++) check("and no keys", m[i], 0);
     // Half-row 3 is 1 2 3 4 5 (bits 0-4), half-row 4 is 0 9 8 7 6
     check("Sinclair 1 left: 6", keys(SINCLAIR_1, JOY_LEFT, 4), 16);

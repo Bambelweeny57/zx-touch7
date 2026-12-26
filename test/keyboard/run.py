@@ -15,5 +15,6 @@ exe = HERE / "build" / "keyboard_test.exe"
 exe.parent.mkdir(exist_ok=True)
 subprocess.run([ZIG, "cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-I", ROOT / "src", "-I", ROOT / "components/z80",
                 "-I", ROOT / "components/spectrum", "-o", exe, HERE / "keyboard_test.c", ROOT / "src/keyboard.c",
-                ROOT / "components/spectrum/spectrum.c", ROOT / "components/spectrum/tape.c"], check=True)
+                ROOT / "components/spectrum/spectrum.c", ROOT / "components/spectrum/tape.c",
+                ROOT / "components/spectrum/ay.c"], check=True)
 sys.exit(subprocess.run([exe]).returncode)

@@ -7,7 +7,10 @@ typedef enum {
     SET_VOLUME,
     SET_WHITE,
     SET_SPEED,
+    SET_MACHINE,                        // 0: 48K, 1: 128K
+    SET_STEREO,                         // AY_... of ay.h
     SET_TAPE_SPEED,
+    SET_AUTO_FIRE,
     SET_JOYSTICK_TYPE,
     SET_STICK_SIDE,
     SET_KEY_UP, SET_KEY_DOWN, SET_KEY_LEFT, SET_KEY_RIGHT, SET_KEY_FIRE,

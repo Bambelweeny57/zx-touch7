@@ -19,7 +19,7 @@ static bool is_folder(const char *folder, const struct dirent *e)
 #endif
 }
 
-static int kind_of(const char *name)        // by its extension; -1: not for us
+int files_kind_of(const char *name)
 {
     static const struct { const char *ext; file_kind_t kind; } kinds[] = {
         { ".sna", FILE_SNA }, { ".z80", FILE_Z80 }, { ".tap", FILE_TAP }, { ".tzx", FILE_TZX },
@@ -46,7 +46,7 @@ bool files_read(files_t *f, const char *folder)
     for (struct dirent *e; (e = readdir(d));) {
         const char *name = e->d_name;
         if (name[0] == '.' || !strcasecmp(name, "System Volume Information")) continue;
-        int kind = is_folder(folder, e) ? FILE_FOLDER : kind_of(name), size = strlen(name) + 1;
+        int kind = is_folder(folder, e) ? FILE_FOLDER : files_kind_of(name), size = strlen(name) + 1;
         if (kind < 0) continue;
         if (f->count == FILES_MAX || f->used + 1 + size > (int)sizeof f->pool) {
             f->more = true;

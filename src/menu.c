@@ -30,20 +30,20 @@ static rect_t bar_rect(int b) { return (rect_t){ 10 + b * 137, 8, 129, MENU_BAR_
 // ---- The Settings page
 
 #define HEAD_H      64
-#define ROW_H       58
-#define ROWS        6
+#define ROW_H       50
+#define ROWS        7
 #define PAGES       ((SETTINGS_SHOWN + ROWS - 1) / ROWS)
 // Buttons: < and > for each row, then these
 enum { CLOSE = 2 * ROWS, DEFAULTS, PREVIOUS, NEXT, PAGE_BUTTONS };
 
-static rect_t row_rect(int row) { return (rect_t){ 12, HEAD_H + 4 + row * ROW_H, MENU_W - 24, ROW_H - 8 }; }
+static rect_t row_rect(int row) { return (rect_t){ 12, HEAD_H + 4 + row * ROW_H, MENU_W - 24, ROW_H - 6 }; }
 
 static rect_t page_rect(int b)
 {
     const int foot = MENU_PAGE_H - 60;
     if (b < 2 * ROWS) {
         rect_t r = row_rect(b / 2);
-        return (rect_t){ b & 1 ? r.x + r.w - 92 : r.x + r.w - 372, r.y + 4, 88, r.h - 8 };
+        return (rect_t){ b & 1 ? r.x + r.w - 92 : r.x + r.w - 372, r.y + 3, 88, r.h - 9 };
     }
     switch (b) {
     case CLOSE: return (rect_t){ MENU_W - 268, 8, 140, HEAD_H - 14 };
@@ -169,7 +169,7 @@ static void draw_value(menu_t *m, int row)
     gfx_gradient(&m->page, v, p.y, p.h, PANEL.top, PANEL.bottom);
     gfx_text(&m->page, v, FONT_SMALL, ALIGN_CENTRE, TEXT, s);
     if (setting_of(m, row) == SET_WHITE) {          // what it looks like: Spectrum paper and ink
-        rect_t box = { l.x - 116, p.y + 10, 96, p.h - 20 };
+        rect_t box = { l.x - 116, p.y + 7, 96, p.h - 14 };
         gfx_fill(&m->page, (rect_t){ box.x - 1, box.y - 1, box.w + 2, box.h + 2 }, 0x04070e);
         gfx_fill(&m->page, box, setting_white() * 0x010101u);
         gfx_text(&m->page, box, FONT_SMALL, ALIGN_CENTRE, 0x000000, "White");

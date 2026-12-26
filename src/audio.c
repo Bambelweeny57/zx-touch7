@@ -48,17 +48,23 @@ esp_err_t audio_init(void)
     return i2s_channel_enable(tx);
 }
 
+static inline int16_t louder(int sample)
+{
+    const int v = sample * gain >> 8;
+    return v > 32767 ? 32767 : v < -32768 ? -32768 : v;
+}
+
 static void queue(const int16_t *samples, int n)    // samples NULL: silence
 {
     int16_t out[2 * 120];
     while (n > 0) {
         int now = n < 120 ? n : 120;
-        for (int i = 0; i < now; i++) out[2 * i] = out[2 * i + 1] = samples ? samples[i] * gain >> 8 : 0;
+        for (int i = 0; i < 2 * now; i++) out[i] = samples ? louder(samples[i]) : 0;
         size_t done = 0;
         // For the Spectrum there is always room: the queue holds a good deal more than SPARE and a frame
         i2s_channel_write(tx, out, now * 4, &done, 20);
         written += now;
-        if (samples) samples += now;
+        if (samples) samples += 2 * now;
         n -= now;
     }
 }
@@ -77,10 +83,10 @@ void audio_write(const int16_t *samples, int n)
 
 void audio_tone(int hz, int ms)
 {
-    int16_t block[BUFFER_FRAMES];
+    int16_t block[2 * BUFFER_FRAMES];
     const int half = AUDIO_RATE / hz / 2;
     for (int n = 0, end = ms * (AUDIO_RATE / 1000); n < end;) {
-        for (int i = 0; i < BUFFER_FRAMES; i++, n++) block[i] = n >= end ? 0 : n / half & 1 ? -4000 : 4000;
+        for (int i = 0; i < BUFFER_FRAMES; i++, n++) block[2 * i] = block[2 * i + 1] = n >= end ? 0 : n / half & 1 ? -4000 : 4000;
         audio_write(block, BUFFER_FRAMES);
     }
 }

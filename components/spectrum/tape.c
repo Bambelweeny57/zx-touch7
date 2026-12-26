@@ -169,7 +169,9 @@ static bool next_block(tape_t *t)
                 t->call_at = 0;
             }
             continue;
-        case 0x2a: return false;                    // "stop if this is a 48K"
+        case 0x2a:                                  // "stop if this is a 48K"
+            if (t->on_128) continue;
+            return false;
         case 0x2b: if (t->at - here > 5) t->level = !p[4]; continue;    // the next edge brings it to p[4]
         default: continue;                          // texts and so on
         }
