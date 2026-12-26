@@ -7,13 +7,20 @@
 //   lcd                    the same with the whole LCD: 800 x 480, RGB565
 //   keys k0 ... k7 frames  hold these (spectrum_t.keys)
 //   tap x y ms             a finger on the LCD
+//   ls path                the names in a folder of the SD card, each on a line; path from its root
+//   get path               a file
+//   run path               load it
+//   set name value         a setting, by its name in the settings file
 //   reset
 // Anything wrong: @error why
 #include "link.h"
 #include "board.h"
 #include "display.h"
+#include "settings.h"
+#include "storage.h"
 #include "snapshot.h"
 #include "ui.h"
+#include <dirent.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -46,7 +53,7 @@ void link_serve(spectrum_t *s, const uint32_t *screen)
     if (request != NOTHING) {
         switch (request) {
         case LOAD: snapshot_restore(s, snapshot); break;
-        case POKE: memcpy(s->ram + poke_at - 0x4000, buffer, poke_size); break;
+        case POKE: for (unsigned i = 0; i < poke_size; i++) spectrum_poke(s, poke_at + i, buffer[i]); break;
         case STATE: snapshot_take(snapshot, s); break;
         case SCREEN: memcpy(buffer, screen, SCREEN_BYTES); break;
         case KEYS: memcpy(held, keys, 8); left = key_frames; break;
@@ -109,10 +116,35 @@ static void send(const uint8_t *data, size_t size)
     reply(line);
 }
 
+// The answer is as for a file: names, and a / after those of folders
+static const char *list(const char *path)
+{
+    DIR *dir = opendir(path);
+    if (!dir) return "no such folder";
+    size_t n = 0;
+    for (struct dirent *e; (e = readdir(dir)) && n < BUFFER - sizeof e->d_name - 2;)
+        n += sprintf((char *)buffer + n, "%s%s\n", e->d_name, e->d_type == DT_DIR ? "/" : "");
+    closedir(dir);
+    send(buffer, n);
+    return NULL;
+}
+
+static const char *get(const char *path)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return "no such file";
+    const size_t n = fread(buffer, 1, BUFFER, f);
+    const bool all = n < BUFFER;
+    fclose(f);
+    if (!all) return "too big";
+    send(buffer, n);
+    return NULL;
+}
+
 static const char *command(const char *line)        // NULL: done, and answered with @ok
 {
     static const char late[] = "the Spectrum does not answer", bad[] = "the data did not arrive";
-    char kind[4];
+    char kind[4], name[32];
     unsigned size, at, k[8];
     unsigned long crc;
     int x, y, n;
@@ -146,12 +178,24 @@ static const char *command(const char *line)        // NULL: done, and answered 
         if (!ask(KEYS)) return late;
     } else if (sscanf(line, "tap %d %d %d", &x, &y, &n) == 3) {
         ui_tap(x, y, n);
+    } else if (!strncmp(line, "ls ", 3) || !strncmp(line, "get ", 4) || !strncmp(line, "run ", 4)) {
+        char path[340];
+        snprintf(path, sizeof path, STORAGE_ROOT "/%s", strchr(line, ' ') + 1);
+        if (line[0] == 'l' && path[strlen(path) - 1] == '/') path[strlen(path) - 1] = 0;
+        if (line[0] == 'l') return list(path);
+        if (line[0] == 'g') return get(path);
+        const char *problem = ui_load(path);
+        if (problem) return problem;
+    } else if (sscanf(line, "set %31s %d", name, &n) == 2) {
+        int i = 0;
+        while (i < SETTINGS_COUNT && strcmp(settings_info[i].key, name)) i++;
+        if (i == SETTINGS_COUNT) return "no such setting";
+        setting_set(i, n);
     } else if (!strcmp(line, "reset")) {
         if (!ask(RESET)) return late;
     } else if (!strcmp(line, "state")) {
         if (!ask(STATE)) return late;
-        snapshot_write_z80(buffer, snapshot);
-        send(buffer, SNAPSHOT_Z80_SIZE);
+        send(buffer, snapshot_write_z80(buffer, snapshot));
         return NULL;
     } else if (!strcmp(line, "screen")) {
         if (!ask(SCREEN)) return late;
@@ -170,7 +214,7 @@ static const char *command(const char *line)        // NULL: done, and answered 
 
 static void link_task(void *arg)
 {
-    char line[100];
+    char line[320];
     int n = 0;
     for (;;) {
         // Straight from the hardware: the driver would make the log wait for a PC that is not there
@@ -197,5 +241,5 @@ esp_err_t link_init(void)
     snapshot = heap_caps_malloc(sizeof *snapshot, MALLOC_CAP_SPIRAM);
     ESP_RETURN_ON_FALSE(buffer && snapshot, ESP_ERR_NO_MEM, TAG, "no PSRAM");
     // Below ui and the Spectrum: it only gets the time they leave
-    return xTaskCreatePinnedToCore(link_task, "link", 4096, NULL, 2, &task, 0) ? ESP_OK : ESP_ERR_NO_MEM;
+    return xTaskCreatePinnedToCore(link_task, "link", 5120, NULL, 2, &task, 0) ? ESP_OK : ESP_ERR_NO_MEM;
 }

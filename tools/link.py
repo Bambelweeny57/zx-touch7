@@ -15,6 +15,10 @@
     type KEYS           one after another: "J SYM+P SYM+P ENTER"
     tap X Y             touch the LCD (800 x 480)
     hold X Y SECONDS    the same for longer; the next commands are done meanwhile
+    ls FOLDER           what is on the SD card: ls /, ls d
+    get PATH FILE       a file from the card
+    run PATH            load one from the card: run "d/GAME.TAP"
+    set NAME VALUE      a setting, as in zx-touch7.cfg: "set machine 1" is the 128K
     reset               reset the Spectrum
     wait SECONDS        and print the log meanwhile
     log SECONDS         the same
@@ -33,7 +37,6 @@ import serial
 
 ROWS = ["CAPS Z X C V", "A S D F G", "Q W E R T", "1 2 3 4 5", "0 9 8 7 6", "P O I U Y", "ENTER L K J H", "SPACE SYM M N B"]
 KEYS = {name: (row, bit) for row, names in enumerate(ROWS) for bit, name in enumerate(names.split())}
-PAGES = {8: 0x4000, 4: 0x8000, 5: 0xC000}
 
 
 class Link:
@@ -92,9 +95,12 @@ class Link:
         state = self.ask("state", timeout=10)
         ram = bytearray(65536)
         at = 32 + struct.unpack_from("<H", state, 30)[0]
-        for _ in range(3):
-            start = PAGES[state[at + 2]]
-            ram[start:start + 0x4000] = state[at + 3:at + 3 + 0x4000]
+        # Which page is at 4000h, 8000h and c000h: for a 128K, 3 + the bank
+        pages = [8, 5, 3 + (state[35] & 7)] if state[34] == 4 else [8, 4, 5]
+        while at < len(state):
+            for i, page in enumerate(pages, 1):
+                if page == state[at + 2]:
+                    ram[i * 0x4000:(i + 1) * 0x4000] = state[at + 3:at + 3 + 0x4000]
             at += 3 + 0x4000
         return state, ram
 
@@ -117,6 +123,8 @@ def registers(state):
     print(f"PC {pc:04x}  SP {sp:04x}  AF {a:02x}{f:02x}  BC {bc:04x}  DE {de:04x}  HL {hl:04x}  IX {ix:04x}  IY {iy:04x}")
     print(f"AF' {a2:02x}{f2:02x}  BC' {bc2:04x}  DE' {de2:04x}  HL' {hl2:04x}  I {i:02x}  R {r:02x}  IM {im & 3}"
           f"  IFF {iff1}{iff2}  border {flags >> 1 & 7}")
+    if state[34] == 4:
+        print(f"128K, port 7ffd {state[35]:02x}  AY {state[39:55].hex(' ')}")
 
 
 def save_png(path, w, h, depth, kind, rows, palette=b""):
@@ -187,6 +195,15 @@ def main():
         elif what == "hold":
             link.ask(f"tap {number()} {number()} {int(float(args.pop(0)) * 1000)}")
             time.sleep(0.05)
+        elif what == "ls":
+            print(link.ask(f"ls {args.pop(0).strip('/')}", timeout=20).decode("utf-8", "replace"))
+        elif what == "get":
+            path = args.pop(0)
+            Path(args.pop(0)).write_bytes(link.ask(f"get {path}", timeout=60))
+        elif what == "run":
+            link.ask(f"run {args.pop(0)}", timeout=20)
+        elif what == "set":
+            link.ask(f"set {args.pop(0)} {number()}")
         elif what == "reset":
             link.ask("reset")
         elif what in ("wait", "log"):

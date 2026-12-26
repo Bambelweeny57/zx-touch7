@@ -38,7 +38,7 @@ static const char *TAG = "ui";
 static uint16_t *image;             // the keyboard as shown, in PSRAM
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t keys_now[8], keys_since[8];
-static int kempston_now = -1, kempston_since;
+static int joystick_now, joystick_since;       // JOY_ bits
 static gfx_t stick, fire;           // the joystick's pads, in PSRAM
 static menu_t menu;
 static volatile bool paused, reset, beep;
@@ -49,6 +49,8 @@ static volatile int tap_polls;      // for so many more polls
 static tape_t tapes[2];             // the one in use, and the next
 static int tape_next_up;            // which is the next
 static volatile bool tape_ready;    // for the Spectrum to take
+static const char *volatile wanted; // from ui_load, and what came of it
+static const char *volatile wanted_problem;
 static unsigned saved;              // settings_changes() when the settings were as on the card
 
 static uint16_t lit(uint16_t c)     // half way to light blue
@@ -142,6 +144,13 @@ static const char *load(const char *path, file_kind_t kind)     // what went wro
     return problem;
 }
 
+const char *ui_load(const char *path)
+{
+    wanted = path;
+    while (wanted) vTaskDelay(1);
+    return wanted_problem;
+}
+
 static void load_chosen(void)
 {
     char path[512];
@@ -153,13 +162,10 @@ static void load_chosen(void)
 // Keyboard and joystick (JOY_ bits) to the Spectrum
 static void press(const keyboard_t *k, int joystick)
 {
-    uint8_t keys[8];
-    memcpy(keys, k->matrix, 8);
-    int kempston = setting(SET_JOYSTICK) ? joystick_keys(joystick, keys) : -1;
     portENTER_CRITICAL(&lock);
-    for (int i = 0; i < 8; i++) keys_since[i] |= keys_now[i] = keys[i];
-    kempston_now = kempston;
-    if (kempston > 0) kempston_since |= kempston;
+    for (int i = 0; i < 8; i++) keys_since[i] |= keys_now[i] = k->matrix[i];
+    joystick_now = joystick;
+    joystick_since |= joystick;
     portEXIT_CRITICAL(&lock);
 }
 
@@ -217,7 +223,6 @@ static void ui_task(void *arg)
     joystick_t j = { 0 };
     enum { NOBODY, TO_MENU, TO_KEYBOARD, TO_JOYSTICK } touch = NOBODY;       // who has the fingers, until all are up
     unsigned changes = settings_changes();
-    press(&k, 0);                               // plugs in the Kempston interface, if it is chosen
     for (;;) {
         touch_point_t points[TOUCH_MAX];
         int n = touch_read(points);
@@ -245,10 +250,15 @@ static void ui_task(void *arg)
             paused = menu_pauses(&menu);
         }
         if (n == 0) touch = NOBODY;
+        if (wanted) {
+            const int kind = files_kind_of(wanted);
+            wanted_problem = kind < 0 ? "not a game" : load(wanted, kind);
+            wanted = NULL;
+        }
         if (changes != settings_changes()) {
             changes = settings_changes();
             use_settings();
-            press(&k, 0);                       // the Kempston interface may have come or gone
+            press(&k, 0);
         }
         slide(&k);
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
@@ -288,9 +298,13 @@ void ui_get_keys(uint8_t keys[8], int *kempston)
     portENTER_CRITICAL(&lock);
     memcpy(keys, keys_since, 8);
     memcpy(keys_since, keys_now, 8);
-    *kempston = kempston_now < 0 ? -1 : kempston_since | kempston_now;
-    kempston_since = 0;
+    int joystick = joystick_since | joystick_now;
+    joystick_since = 0;
     portEXIT_CRITICAL(&lock);
+    static int fire_count;
+    joystick = joystick_auto_fire(joystick, &fire_count);
+    // Plugged in from power on: games look for a Kempston when they start
+    *kempston = setting(SET_JOYSTICK) ? joystick_keys(joystick, keys) : -1;
 }
 
 static uint16_t *picture_of(int w, int h) { return heap_caps_aligned_alloc(64, w * h * 2, MALLOC_CAP_SPIRAM); }

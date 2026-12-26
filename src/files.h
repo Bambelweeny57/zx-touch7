@@ -14,5 +14,6 @@ typedef struct {
     char pool[40000];
 } files_t;                          // big: for PSRAM
 
+int files_kind_of(const char *name);                  // by its extension; -1: not for us
 bool files_read(files_t *f, const char *folder);     // false: it cannot be read
 static inline file_kind_t files_kind(const files_t *f, int i) { return (file_kind_t)f->name[i][-1]; }

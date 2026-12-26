@@ -29,6 +29,9 @@ extern uint8_t pad_span[PAD_SIZE][2];       // the pads are round: the first pix
 void joystick_init(void);
 bool joystick_wants(const touch_point_t *p);        // is it on a pad's side?
 void joystick_update(joystick_t *j, const touch_point_t *points, int n, bool stick_right);
+// With auto fire set, FIRE held down goes on and off by itself. Call it once for each of the Spectrum's
+// frames, always with the same count; returns the bits as the Spectrum should have them
+int joystick_auto_fire(int bits, int *count);
 // Add what is pressed to the Spectrum's keys. Returns what the Kempston interface shows, -1: there is none
 int joystick_keys(int bits, uint8_t matrix[8]);
 void joystick_draw_stick(gfx_t *g, int bits);       // PAD_SIZE x PAD_SIZE

@@ -17,5 +17,7 @@ tape_t *ui_take_tape(void);     // the same for a tape; it stays until the next 
 // Give the Spectrum a tape. file: from heap_caps_malloc, and ours from now on. Says what is wrong, or NULL
 const char *ui_insert_tape(uint8_t *file, size_t size, bool tzx);
 const snapshot_t *ui_take_snapshot(void);   // once after a snapshot was loaded, otherwise NULL
+// Load a file from the card, as if it was chosen on the Games page. Says what is wrong, or NULL
+const char *ui_load(const char *path);
 void ui_tap(int x, int y, int ms);     // as if a finger touched the LCD there
 bool ui_take_reset(void);   // true once after Reset

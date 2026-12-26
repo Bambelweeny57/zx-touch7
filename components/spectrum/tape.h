@@ -16,6 +16,7 @@ typedef struct {
     const uint8_t *file;                // stays where it is while the tape is in use
     uint32_t size;
     bool tzx;
+    bool on_128;                        // the machine is a 128K: "stop if this is a 48K" is not for it
     uint32_t at;                        // the next block in the file
     // The block being played
     enum { TAPE_IDLE, TAPE_PILOT, TAPE_SYNC1, TAPE_SYNC2, TAPE_DATA, TAPE_PULSES, TAPE_SAMPLES, TAPE_PAUSE, TAPE_SILENCE } phase;

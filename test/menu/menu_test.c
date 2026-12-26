@@ -39,7 +39,7 @@ static menu_action_t tap(int x, int y) { down(x, y); return up(); }
 #define MORE_X      740
 #define FILE_X(c)   (12 + (c) * 392 + 190)
 #define FILE_Y(r)   (68 + (r) * 50 + 23)
-#define ROW_Y(r)    (68 + (r) * 58 + 25)
+#define ROW_Y(r)    (68 + (r) * 50 + 22)
 
 int main(int argc, char **argv)
 {
@@ -101,15 +101,20 @@ int main(int argc, char **argv)
     check("its preview", m.page.px[140 * 800 + 305], 0xe3 >> 3 << 11 | 0xe3 >> 2 << 5 | 0xe3 >> 3);
     tap(MORE_X, ROW_Y(2));
     check("speed readout", setting(SET_SPEED), 1);
+    tap(MORE_X, ROW_Y(3));
+    check("machine", setting(SET_MACHINE), 1);
+    for (int i = 0; i < 9; i++) tap(MORE_X, ROW_Y(6));
+    check("auto fire", setting(SET_AUTO_FIRE), 4);
+    save("settings_most.ppm", &m.page);
     tap(700, 445);
     check("second page", m.page_n, 1);
     save("settings_2.ppm", &m.page);
-    tap(600, ROW_Y(4));
+    tap(600, ROW_Y(6));
     check("the key for fire", m.view == MENU_KEY && m.key_for == SET_KEY_FIRE, 1);
     save("key.ppm", &m.page);
     tap(600, 30);
     check("Cancel", m.view == MENU_SETTINGS && setting(SET_KEY_FIRE) == 39, 1);
-    tap(600, ROW_Y(4));
+    tap(600, ROW_Y(6));
     tap(12 + 7 * 78 + 30, 100 + 3 * 84 + 30);
     check("M", m.view == MENU_SETTINGS && setting(SET_KEY_FIRE) == 37, 1);
     tap(560, 445);

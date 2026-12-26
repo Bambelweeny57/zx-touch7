@@ -53,6 +53,19 @@ void joystick_update(joystick_t *j, const touch_point_t *points, int n, bool sti
     }
 }
 
+int joystick_auto_fire(int bits, int *count)
+{
+    static const uint8_t frames[] = { 0, 5, 3, 2, 1 };      // on for so many and off for as many: 25 / n a second
+    const int n = frames[setting(SET_AUTO_FIRE)];
+    if (!n || !(bits & JOY_FIRE)) {
+        *count = 0;                                         // the next press fires at once
+        return bits;
+    }
+    if (*count >= n) bits &= ~JOY_FIRE;
+    if (++*count == 2 * n) *count = 0;
+    return bits;
+}
+
 int joystick_keys(int bits, uint8_t matrix[8])
 {
     // Keys for right, left, down, up and fire, as keyboard_name() numbers them: 0 is the "1" key, 9 the "0"

@@ -3,3 +3,4 @@
 archive: libspectrum.a
 entries:
     spectrum (noflash)
+    ay (noflash)

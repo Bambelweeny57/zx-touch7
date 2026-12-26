@@ -28,7 +28,7 @@ on a Waveshare 2.8" board: reuse what fits, e.g. its SSG emulation and `output`)
 - LCD: 800 x 480 RGB565, ST7262, parallel RGB: VSYNC 3, HSYNC 46, DE 5, PCLK 7, data on
   0, 1, 2, 10, 14, 17, 18, 21, 38, 39, 40, 41, 42, 45, 47, 48 (colour bit order in `src/board.h`).
   We run it at 24 MHz with 936 x 512 total = **50.080 Hz, exactly a 48K Spectrum's rate** (128K:
-  937 x 512 would be 50.027 for 50.021, not tried). PCLK must come from the 240 MHz PLL (/ 10); the
+  937 x 512 would be 50.027 for 50.021, not tried: it runs 0.12% fast at the 48K's rate). PCLK must come from the 240 MHz PLL (/ 10); the
   driver's default 160 MHz does not divide to 24. Measured: 50.080 Hz, picture good.
 - LCD refresh: no frame buffer. The interrupt on core 0 (`on_bounce_empty`) makes the picture from a
   Spectrum screen (400 x 240, 4 bits, 48 KB in internal RAM, two of them) into the two 10-line bounce
@@ -84,6 +84,22 @@ PowerShell. Tell the user before every upload.
   `sound`; `src/audio.c` keeps 20 to 40 ms queued and counts the times it ran dry ("sound gaps").
 - Not checked against real hardware or timing test programs yet: floating bus and border positions.
 
+## 128K machine (2026-12-26, the same `components/spectrum/`)
+- `spectrum_set_model` switches; times in `models[]`: 228 T-states a line, 70908 a frame, first held up access at
+  14361, INT 36. Memory is 8 banks of 16 KB from the caller (`spectrum_memory_t`), reached through `map[4]` (pointers
+  less the address). `BANK_ORDER` puts the most used first, and the 48K's three in one piece in snapshots and tests.
+- `find_memory` (`src/main.c`): 6 of the 8 banks fit in internal RAM (50 KB stays free), the rest are in PSRAM. The BASIC
+  ROM in use has an internal copy; the 128K's editor runs from flash.
+- `ay.c`: our own AY-3-8912, from event to event instead of tick by tick. Tones above 22 kHz count as their average:
+  Marauder leaves channels at period 0, and that took 4 ms a frame. Sound is stereo pairs now (`sound`, `audio_write`).
+- A sample is 42539 / 575 T-states on the 128K: not exact, but it takes days to add up to a frame.
+- Speed on the board: 6.6 to 8.2 ms a frame in games with music, no late frames or sound gaps.
+- The setting "Machine" counts at power on, Reset and tapes; a snapshot brings its own machine until then. Tapes on the
+  128K: ENTER on the menu's Tape Loader. The fast load only acts with the BASIC ROM paged in.
+- Checked with D.N.A. Warrior, Marauder (`m/MARAUDER.TAP` works), Auf Wiedersehen Monty, Gauntlet, Amaurote, Arkanoid 2 and
+  Dream Warrior. The first is 128K only (black screen on a 48K), and without a Kempston it reads FIRE as held.
+- Not done: reads of 7FFDh (on a real one they write to it), the AY's port, +2A / +3 paging. Not checked: timing test programs.
+
 ## Touch keyboard
 - `src/keyboard.c`: fingers to key matrix, plain C; `test/keyboard/run.py` tests it on the PC by typing
   into the emulated Spectrum. The user chose (2026-12-26) a keyboard that slides over the picture: the
@@ -101,7 +117,7 @@ PowerShell. Tell the user before every upload.
 - Look (user, 2026-12-26): TouchDuino's blue glass, 3D buttons, icons, and the Spectrum's stripes on
   the right. New pages and buttons use the same (`gfx_glass`, `face`, `gfx_stripes`).
 - **To add a setting:** a line in the enum (`settings.h`) and one in the table (`settings.c`); the page
-  shows it by itself. `is_key` settings get a page to choose the key. Planned: joystick size; model; tape speed; AY stereo; I2C pads.
+  shows it by itself. `is_key` settings get a page to choose the key. Planned: joystick size; I2C pads.
 - Saved in `zx-touch7.cfg` on the SD card when the page closes, not in flash: flash writes can disturb the LCD.
 - A change of volume beeps: `ui_take_beep`, played by the Spectrum task while it is paused (only that task
   writes sound). The White level row has a preview in the real level (`setting_white`).
@@ -113,7 +129,7 @@ PowerShell. Tell the user before every upload.
   the card again, so it can be changed.
 - `src/files.c` lists a folder; the page starts in `/games` if the card has it, else at its root (the user's
   card has folders 0 FAV, 123, a to z there).
-- `components/spectrum/snapshot.c`: reads 48K `.sna` and `.z80` (versions 1-3), refuses 128K ones, writes `.z80`.
+- `components/spectrum/snapshot.c`: reads and writes 48K and 128K: `.sna` and `.z80` (versions 1-3) in, `.z80` out.
   Loaded into PSRAM on core 0, then taken over by the Spectrum's task between two frames.
 
 ## Tapes
@@ -124,7 +140,7 @@ PowerShell. Tell the user before every upload.
   Reads of a single key row other than SPACE's do not count: Decathlon's menu polls 1-5 in a loader-like loop.
   Without counting in B, the program must also test bit 6 (`tests_ear`). The log says when it plays and stops.
 - A `.tap` has no stop marks: after a pause the tape stops if nothing is listening (`rested`), so the next part (Decathlon day 2)
-  is not heard. `.tzx` marks: 20h with 0 always stops; 2Ah "stop if 48K" stops too, and must not on the 128K.
+  is not heard. `.tzx` marks: 20h with 0 always stops; 2Ah "stop if 48K" stops too, but not on the 128K (`on_128`).
 - Setting "Tape speed": Fast (default; user agreed 2026-12-26) or Real. Fast: when the ROM's LD-BYTES does its first
   IN (PC = 0564h) a standard block is loaded at once (`load_bytes`; the ROM is not changed), and other blocks play
   with frames skipped (`skip_frames` in `src/main.c`).
@@ -133,7 +149,7 @@ PowerShell. Tell the user before every upload.
 ## PC link: use it to test on the board
 - `tools/link.py` (its help lists the commands) over the USB socket, `src/link.c` on the board: load and save
   snapshots, registers, peek / poke, keys, touches, `screen` (the Spectrum) and `lcd` (everything, menus
-  included) as PNG. Several commands in one call. Opening the port this way does not reset the board.
+  included) as PNG, `ls` / `get` / `run` files on the SD card, `set` a setting. Several commands in one call. Opening the port this way does not reset the board.
 - No 5-second log line means that a menu page is open: the Spectrum waits then.
 - A 5-frame key press is too short for Manic Miner's title screen; `key` holds for 10.
 
@@ -147,6 +163,8 @@ PowerShell. Tell the user before every upload.
   Its round pads are laid over the picture in the LCD interrupt (`add_pads`), so the border shows around them.
 - The Kempston interface is there from power on: games look for it once, when they start. No ENTER button by the
   joystick (tried; the user does not want it, 2026-12-26).
+- Auto fire (`joystick_auto_fire`): on and off for whole frames of the Spectrum, 5 / 8 / 12 / 25 shots a second, for every
+  joystick type. A game that looks at the joystick every second frame can miss 25 a second: use a slower one.
 - With it on, touches at the sides (200 pixels, from line 120 down) are the joystick's; the middle opens the menu.
 - The Kempston port (A5-A7 low) only answers while the joystick is on and set to Kempston.
 - Manic Miner looks for a Kempston only before its title screen (flag at 8459h), and the snapshots in `games/`
@@ -171,10 +189,9 @@ must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved o
 - [x] PC link
 - [x] Tapes from SD (.tap / .tzx)
 - [x] On-screen joystick
-- [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
-- [ ] Auto fire, to be done with the 128K (user, 2026-12-26): while it is on, holding FIRE repeats it a chosen number of times
-  a second, like a joystick with a 555 timer. One setting is enough: "Auto fire" Off or the speed. Time it in
-  the Spectrum's frames (on and off for whole frames, so 25 / n a second) and for every joystick type.
+- [x] 128K: paging, AY-3-8912 (our own), AY mixed with the beeper, stereo
+- [x] Auto fire
+- [ ] Real joysticks over I2C (above)
 
 ## Folders
 - `images/`: the user's photos for Claude to look at. Git-ignored (location data).
