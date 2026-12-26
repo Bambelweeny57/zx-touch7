@@ -12,7 +12,7 @@
 #define MENU_BAR_H      92
 #define MENU_PAGE_H     480
 
-typedef enum { MENU_CLOSED, MENU_BAR, MENU_SETTINGS, MENU_GAMES } menu_view_t;
+typedef enum { MENU_CLOSED, MENU_BAR, MENU_SETTINGS, MENU_KEY, MENU_GAMES } menu_view_t;
 typedef enum {
     MENU_NOTHING, MENU_KEYBOARD, MENU_RESET,
     MENU_OPEN_GAMES,                // see to the card, then call menu_games
@@ -23,6 +23,7 @@ typedef struct {
     menu_view_t view;
     gfx_t bar, page;                // MENU_W x MENU_BAR_H and MENU_W x MENU_PAGE_H
     int page_n;                     // of the settings, if they need several
+    int key_for;                    // the setting the key page chooses a key for
     bool sure;                      // RESET has been tapped once
     bool touching;
     int down;                       // the button under the finger since it went down, or -1

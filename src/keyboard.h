@@ -31,5 +31,9 @@ typedef struct {
     int fingers;
 } keyboard_t;
 
+// Keys by number: row * 10 + column, so 0 is the "1" key and 39 is SPACE
+const char *keyboard_name(int key);
+void keyboard_press(uint8_t matrix[8], int key);       // add it to spectrum_t.keys
+
 // n fingers are down now. Call it for every reading of the touch panel
 void keyboard_update(keyboard_t *k, const touch_point_t *points, int n);

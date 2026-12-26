@@ -23,6 +23,7 @@ void display_show(const uint32_t *screen);
 typedef struct {
     const uint16_t *top, *bottom;
     int top_lines, bottom_lines, picture_up;
+    const uint16_t *left, *right;       // the joystick's round pads (joystick.h) over the picture, or NULL
 } display_panels_t;
 void display_panels(const display_panels_t *p);
 // The whole LCD as it is now, menus included: LCD_W x LCD_H of RGB565 into out

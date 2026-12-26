@@ -101,7 +101,7 @@ PowerShell. Tell the user before every upload.
 - Look (user, 2026-12-26): TouchDuino's blue glass, 3D buttons, icons, and the Spectrum's stripes on
   the right. New pages and buttons use the same (`gfx_glass`, `face`, `gfx_stripes`).
 - **To add a setting:** a line in the enum (`settings.h`) and one in the table (`settings.c`); the page
-  shows it by itself. Planned: joystick type, own keys and size; model; tape speed; AY stereo; I2C pads.
+  shows it by itself. `is_key` settings get a page to choose the key. Planned: joystick size; model; tape speed; AY stereo; I2C pads.
 - Saved in `zx-touch7.cfg` on the SD card when the page closes, not in flash: flash writes can disturb the LCD.
 - A change of volume beeps: `ui_take_beep`, played by the Spectrum task while it is paused (only that task
   writes sound). The White level row has a preview in the real level (`setting_white`).
@@ -124,7 +124,14 @@ PowerShell. Tell the user before every upload.
 - A 5-frame key press is too short for Manic Miner's title screen; `key` holds for 10.
 
 ## Joysticks and I2C (agreed 2026-12-26)
-- On-screen joystick in the side borders: Kempston, Sinclair 1 and 2, Cursor, own keys.
+- On-screen joystick in the side borders (`src/joystick.c`, `test/joystick/run.py`): stick left, fire right
+  (user, 2026-12-26; a setting swaps them); Kempston, Sinclair 1 (6-0) and 2 (1-5), Cursor, own keys. The
+  Joystick button in the bar turns it on and off, and that is saved too (`SET_JOYSTICK`, not on the page).
+  Its round pads are laid over the picture in the LCD interrupt (`add_pads`), so the border shows around them.
+- With it on, touches at the sides (200 pixels, from line 120 down) are the joystick's; the middle opens the menu.
+- The Kempston port (A5-A7 low) only answers while the joystick is on and set to Kempston.
+- Manic Miner looks for a Kempston only before its title screen (flag at 8459h), and the snapshots in `games/`
+  were saved after that without one: Kempston does nothing there until a game is over. Own keys (O P SPACE) work.
 - Later perhaps a 16-bit I2C expander for real joysticks or a Spectrum keyboard (8 + 5 lines). **Not an
   MCP23017 or PCF8575** (0x20-0x27: the CH422G is there): AW9523B (0x58-0x5B) or TCA9539 (0x74-0x77).
 
@@ -144,7 +151,7 @@ must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved o
 - [x] SD card, saved settings, Games page, 48K .sna / .z80
 - [x] PC link
 - [ ] Tapes from SD (.tap / .tzx)
-- [ ] On-screen joystick
+- [x] On-screen joystick
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
 
 ## Folders

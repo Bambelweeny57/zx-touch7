@@ -388,6 +388,14 @@ int main(int argc, char **argv)
         check(timing[i].what, s.cpu.t - timing[i].t, timing[i].want);
     }
 
+    // ---- Kempston: IN A,(1Fh), without and with the interface; and port FFh is still the bus
+    for (int i = 0; i < 3; i++) {
+        code(0x8000, i < 2 ? "\xdb\x1f" : "\xdb\xff", 2, 100);
+        s.kempston = i ? 0x12 : -1;
+        test_step(&s);
+        check("Kempston port", s.cpu.af.b.h, i == 1 ? 0x12 : 0xff);
+    }
+
     // ---- The beam: a write only shows if it comes before the ULA reads the byte
     // LD (HL),A from 8000h: 4 for the opcode, then the write at t + 7
     for (int late = 0; late < 2; late++) {

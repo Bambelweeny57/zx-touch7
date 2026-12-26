@@ -121,8 +121,12 @@ def up(d, s):
     d.line(s(6, 21, 16, 11, 26, 21), fill=255, width=int(4.4 * U), joint="curve")
 
 
+def down(d, s):
+    d.line(s(6, 11, 16, 21, 26, 11), fill=255, width=int(4.4 * U), joint="curve")
+
+
 ICONS = [cassette, keyboard, joystick, gear, reset, speaker, sun, gauge, tick, left, right,
-         folder, play, up]   # 1, 2...: src/gfx.h
+         folder, play, up, down]   # 1, 2...: src/gfx.h
 
 
 def pack(img):                          # 4 bits a pixel, the left one in the high half

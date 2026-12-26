@@ -21,7 +21,7 @@ static const glass_t OFF = { 0x2a3040, 0x1b202b, 0xffffff, 2 };
 
 enum { GAMES, KEYBOARD, JOYSTICK, SETTINGS, RESET, BAR_BUTTONS };
 static const char *const bar_names[BAR_BUTTONS] = { "Games", "Keyboard", "Joystick", "Settings", "Reset" };
-static const bool bar_ready[BAR_BUTTONS] = { [GAMES] = true, [KEYBOARD] = true, [SETTINGS] = true, [RESET] = true };
+static const bool bar_ready[BAR_BUTTONS] = { [GAMES] = true, [KEYBOARD] = true, [JOYSTICK] = true, [SETTINGS] = true, [RESET] = true };
 
 static const char *const bar_icons[BAR_BUTTONS] = { ICON_TAPE, ICON_KEYBOARD, ICON_JOYSTICK, ICON_GEAR, ICON_RESET };
 
@@ -32,7 +32,7 @@ static rect_t bar_rect(int b) { return (rect_t){ 10 + b * 137, 8, 129, MENU_BAR_
 #define HEAD_H      64
 #define ROW_H       68
 #define ROWS        5
-#define PAGES       ((SETTINGS_COUNT + ROWS - 1) / ROWS)
+#define PAGES       ((SETTINGS_SHOWN + ROWS - 1) / ROWS)
 // Buttons: < and > for each row, then these
 enum { CLOSE = 2 * ROWS, DEFAULTS, PREVIOUS, NEXT, PAGE_BUTTONS };
 
@@ -55,9 +55,22 @@ static rect_t page_rect(int b)
 
 static int setting_of(const menu_t *m, int row) { return m->page_n * ROWS + row; }
 
+static bool key_row(const menu_t *m, int row)        // one wide button instead of < and >
+{
+    int s = setting_of(m, row);
+    return s < SETTINGS_SHOWN && settings_info[s].is_key;
+}
+
+static rect_t button_rect(const menu_t *m, int b)
+{
+    rect_t r = page_rect(b);
+    if (b < 2 * ROWS && key_row(m, b / 2)) r.w = 368;
+    return r;
+}
+
 static bool page_has(const menu_t *m, int b)
 {
-    if (b < 2 * ROWS) return setting_of(m, b / 2) < SETTINGS_COUNT;
+    if (b < 2 * ROWS) return setting_of(m, b / 2) < SETTINGS_SHOWN && !(b & 1 && key_row(m, b / 2));
     if (b == PREVIOUS) return m->page_n > 0;
     if (b == NEXT) return m->page_n < PAGES - 1;
     return true;
@@ -66,6 +79,7 @@ static bool page_has(const menu_t *m, int b)
 static bool can_step(const menu_t *m, int b)        // < and >: not at the end already
 {
     int s = setting_of(m, b / 2);
+    if (settings_info[s].is_key) return true;
     return b & 1 ? setting(s) < settings_info[s].count - 1 : setting(s) > 0;
 }
 
@@ -99,9 +113,10 @@ static void draw_bar_button(menu_t *m, int b)
     gfx_t *g = &m->bar;
     rect_t r = bar_rect(b);
     bool pressed = m->view == MENU_BAR && m->down == b && m->inside, sure = b == RESET && m->sure;
+    bool on = b == JOYSTICK && setting(SET_JOYSTICK);
     colour_t text = bar_ready[b] ? TEXT : DIM;
     back(g, (rect_t){ r.x, r.y, r.w, r.h + 3 });
-    r = face(g, r, pressed ? &PRESSED : sure ? &DANGER : bar_ready[b] ? &BUTTON : &OFF);
+    r = face(g, r, pressed ? &PRESSED : sure ? &DANGER : on ? &CLOSING : bar_ready[b] ? &BUTTON : &OFF);
     gfx_text(g, (rect_t){ r.x, r.y + 6, r.w, 36 }, FONT_ICONS, ALIGN_CENTRE, text, bar_icons[b]);
     gfx_text(g, (rect_t){ r.x, r.y + 42, r.w, 26 }, FONT_SMALL, ALIGN_CENTRE, text, sure ? "Sure?" : bar_names[b]);
 }
@@ -120,14 +135,15 @@ static void draw_page_button(menu_t *m, int b)
 {
     if (!page_has(m, b)) return;
     gfx_t *g = &m->page;
-    rect_t r = page_rect(b), under = { r.x, r.y, r.w, r.h + 3 };
+    rect_t r = button_rect(m, b), under = { r.x, r.y, r.w, r.h + 3 };
     const glass_t *pressed = m->down == b && m->inside ? &PRESSED : NULL;
     if (b < 2 * ROWS) {
         rect_t row = row_rect(b / 2);
         bool can = can_step(m, b);
         gfx_gradient(g, under, row.y, row.h, PANEL.top, PANEL.bottom);
         r = face(g, r, !can ? &OFF : pressed ? pressed : &BUTTON);
-        gfx_text(g, r, FONT_ICONS, ALIGN_CENTRE, can ? TEXT : DIM, b & 1 ? ICON_RIGHT : ICON_LEFT);
+        if (key_row(m, b / 2)) gfx_text(g, r, FONT_SMALL, ALIGN_CENTRE, TEXT, keyboard_name(setting(setting_of(m, b / 2))));
+        else gfx_text(g, r, FONT_ICONS, ALIGN_CENTRE, can ? TEXT : DIM, b & 1 ? ICON_RIGHT : ICON_LEFT);
         return;
     }
     back(g, under);
@@ -142,6 +158,10 @@ static void draw_page_button(menu_t *m, int b)
 
 static void draw_value(menu_t *m, int row)
 {
+    if (key_row(m, row)) {
+        draw_page_button(m, 2 * row);
+        return;
+    }
     char s[32];
     rect_t l = page_rect(2 * row), r = page_rect(2 * row + 1), p = row_rect(row);
     rect_t v = { l.x + l.w + 4, l.y, r.x - l.x - l.w - 8, l.h };
@@ -165,7 +185,7 @@ static void draw_settings(menu_t *m)
     gfx_stripes(g, (rect_t){ 0, 0, MENU_W, HEAD_H }, 734, 14);
     gfx_text(g, (rect_t){ 20, 0, 40, HEAD_H }, FONT_ICONS, ALIGN_LEFT, TEXT, ICON_GEAR);
     gfx_text(g, (rect_t){ 64, 0, 400, HEAD_H }, FONT_BIG, ALIGN_LEFT, TEXT, "Settings");
-    for (int row = 0; row < ROWS && setting_of(m, row) < SETTINGS_COUNT; row++) {
+    for (int row = 0; row < ROWS && setting_of(m, row) < SETTINGS_SHOWN; row++) {
         const setting_info_t *s = &settings_info[setting_of(m, row)];
         rect_t r = row_rect(row);
         gfx_glass(g, r, 12, &PANEL);
@@ -181,6 +201,36 @@ static void draw_settings(menu_t *m)
         snprintf(s, sizeof s, "Page %d of %d", m->page_n + 1, PAGES);
         gfx_text(g, (rect_t){ 200, MENU_PAGE_H - 60, 290, 50 }, FONT_SMALL, ALIGN_CENTRE, SOFT, s);
     }
+}
+
+// ---- Choosing a key, on a page like the keyboard
+
+enum { KEY_CANCEL = KEYBOARD_ROWS * KEYBOARD_COLS, KEY_BUTTONS };
+
+static rect_t key_rect(int b)
+{
+    if (b == KEY_CANCEL) return page_rect(CLOSE);
+    return (rect_t){ 12 + b % KEYBOARD_COLS * 78, 100 + b / KEYBOARD_COLS * 84, 74, 74 };
+}
+
+static void draw_key_button(menu_t *m, int b)
+{
+    gfx_t *g = &m->page;
+    rect_t r = key_rect(b);
+    back(g, (rect_t){ r.x, r.y, r.w, r.h + 3 });
+    r = face(g, r, m->down == b && m->inside ? &PRESSED : b == setting(m->key_for) ? &CLOSING : &BUTTON);
+    if (b == KEY_CANCEL) icon_and_text(g, r, TEXT, ICON_LEFT, "Cancel");
+    else gfx_text(g, r, keyboard_name(b)[1] ? FONT_SMALL : FONT_BIG, ALIGN_CENTRE, TEXT, keyboard_name(b));
+}
+
+static void draw_key_page(menu_t *m)
+{
+    gfx_t *g = &m->page;
+    back(g, (rect_t){ 0, 0, MENU_W, MENU_PAGE_H });
+    gfx_stripes(g, (rect_t){ 0, 0, MENU_W, HEAD_H }, 734, 14);
+    gfx_text(g, (rect_t){ 20, 0, 40, HEAD_H }, FONT_ICONS, ALIGN_LEFT, TEXT, ICON_KEYBOARD);
+    gfx_text(g, (rect_t){ 64, 0, 450, HEAD_H }, FONT_BIG, ALIGN_LEFT, TEXT, settings_info[m->key_for].name);
+    for (int b = 0; b < KEY_BUTTONS; b++) draw_key_button(m, b);
 }
 
 // ---- The Games page: two columns of files, then these buttons
@@ -336,7 +386,10 @@ static int button_at(const menu_t *m, int x, int y)
             if (bar_ready[b] && in_rect(bar_rect(b), x, y)) return b;
     } else if (m->view == MENU_SETTINGS) {
         for (int b = 0; b < PAGE_BUTTONS; b++)
-            if (page_has(m, b) && in_rect(page_rect(b), x, y)) return b;
+            if (page_has(m, b) && in_rect(button_rect(m, b), x, y)) return b;
+    } else if (m->view == MENU_KEY) {
+        for (int b = 0; b < KEY_BUTTONS; b++)
+            if (in_rect(key_rect(b), x, y)) return b;
     } else if (m->view == MENU_GAMES) {
         for (int b = 0; b < GAMES_BUTTONS; b++)
             if (games_ready(m, b) && in_rect(games_rect(b), x, y)) return b;
@@ -349,12 +402,14 @@ static void redraw(menu_t *m, int b)
     if (b < 0) return;
     if (m->view == MENU_BAR) draw_bar_button(m, b);
     else if (m->view == MENU_SETTINGS) draw_page_button(m, b);
+    else if (m->view == MENU_KEY) draw_key_button(m, b);
     else if (m->view == MENU_GAMES) draw_games_button(m, b);
 }
 
 static menu_action_t bar_tap(menu_t *m, int b)
 {
     bool was_sure = m->sure;
+    if (b == JOYSTICK) setting_set(SET_JOYSTICK, !setting(SET_JOYSTICK));
     m->sure = b == RESET && !was_sure;
     if (m->sure || was_sure) draw_bar_button(m, RESET);
     if (m->sure) return MENU_NOTHING;               // it asks first
@@ -371,6 +426,12 @@ static void page_tap(menu_t *m, int b)
 {
     if (b < 2 * ROWS) {
         int s = setting_of(m, b / 2);
+        if (settings_info[s].is_key) {
+            m->view = MENU_KEY;
+            m->key_for = s;
+            draw_key_page(m);
+            return;
+        }
         setting_set(s, setting(s) + (b & 1 ? 1 : -1));
         draw_value(m, b / 2);
         return;
@@ -412,7 +473,11 @@ menu_action_t menu_update(menu_t *m, const touch_point_t *points, int n)
         redraw(m, was);
         if (b >= 0 && m->view == MENU_BAR) return bar_tap(m, b);
         if (b >= 0 && m->view == MENU_SETTINGS) page_tap(m, b);
-        else if (b >= 0 && m->view == MENU_GAMES) return games_tap(m, b);
+        else if (b >= 0 && m->view == MENU_KEY) {
+            if (b < KEY_CANCEL) setting_set(m->key_for, b);
+            m->view = MENU_SETTINGS;
+            draw_settings(m);
+        } else if (b >= 0 && m->view == MENU_GAMES) return games_tap(m, b);
     }
     return MENU_NOTHING;
 }

@@ -1,14 +1,24 @@
 #include "settings.h"
 #include "gfx.h"
+#include "keyboard.h"
 #include <stdio.h>
 #include <string.h>
 
 #define CHOICES(...) (const char *const[]){ __VA_ARGS__ }, sizeof((const char *const[]){ __VA_ARGS__ }) / sizeof(char *)
 
 const setting_info_t settings_info[SETTINGS_COUNT] = {
-    [SET_VOLUME] = { "volume", "Volume", ICON_SPEAKER, NULL, 11, 7 },
-    [SET_WHITE] = { "white", "White level", ICON_SUN, CHOICES("Normal", "Lighter", "Lightest"), 0 },
-    [SET_SPEED] = { "speed", "Speed readout", ICON_GAUGE, CHOICES("Off", "On"), 0 },
+    [SET_VOLUME] = { "volume", "Volume", ICON_SPEAKER, NULL, 11, 7, false },
+    [SET_WHITE] = { "white", "White level", ICON_SUN, CHOICES("Normal", "Lighter", "Lightest"), 0, false },
+    [SET_SPEED] = { "speed", "Speed readout", ICON_GAUGE, CHOICES("Off", "On"), 0, false },
+    [SET_JOYSTICK_TYPE] = { "joystick_type", "Joystick type", ICON_JOYSTICK,
+                            CHOICES("Kempston", "Sinclair 1 (6-0)", "Sinclair 2 (1-5)", "Cursor", "Own keys"), 0, false },
+    [SET_STICK_SIDE] = { "stick_side", "Stick side", ICON_JOYSTICK, CHOICES("Left", "Right"), 0, false },
+    [SET_KEY_UP] = { "key_up", "Own keys: up", ICON_UP, NULL, 40, 10, true },           // Q
+    [SET_KEY_DOWN] = { "key_down", "Own keys: down", ICON_DOWN, NULL, 40, 20, true },   // A
+    [SET_KEY_LEFT] = { "key_left", "Own keys: left", ICON_LEFT, NULL, 40, 18, true },   // O
+    [SET_KEY_RIGHT] = { "key_right", "Own keys: right", ICON_RIGHT, NULL, 40, 19, true },   // P
+    [SET_KEY_FIRE] = { "key_fire", "Own keys: fire", ICON_SUN, NULL, 40, 39, true },    // SPACE
+    [SET_JOYSTICK] = { "joystick", "Joystick", ICON_JOYSTICK, CHOICES("Off", "On"), 0, false },
 };
 
 static volatile int values[SETTINGS_COUNT];
@@ -27,13 +37,14 @@ void setting_set(setting_id_t id, int value)
 
 void settings_defaults(void)
 {
-    for (int i = 0; i < SETTINGS_COUNT; i++) setting_set(i, settings_info[i].normal);
+    for (int i = 0; i < SETTINGS_SHOWN; i++) setting_set(i, settings_info[i].normal);
 }
 
 void setting_text(setting_id_t id, char *out, int size)
 {
     const setting_info_t *s = &settings_info[id];
-    if (s->choices) snprintf(out, size, "%s", s->choices[values[id]]);
+    if (s->is_key) snprintf(out, size, "%s", keyboard_name(values[id]));
+    else if (s->choices) snprintf(out, size, "%s", s->choices[values[id]]);
     else snprintf(out, size, "%d", values[id]);
 }
 

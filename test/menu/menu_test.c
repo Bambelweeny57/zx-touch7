@@ -61,7 +61,13 @@ int main(int argc, char **argv)
     check("a tap on the picture closes it", m.view, MENU_CLOSED);
     tap(BAR_X(1), 40);
     check("where the buttons will be: only opens it", m.view, MENU_BAR);
-    check("Joystick is not ready", tap(BAR_X(2), 40) == MENU_NOTHING && m.view == MENU_BAR, 1);
+    tap(BAR_X(2), 40);
+    check("Joystick on", setting(SET_JOYSTICK) && m.view == MENU_CLOSED, 1);
+    tap(400, 300);
+    save("bar_joystick.ppm", &m.bar);
+    tap(BAR_X(2), 40);
+    check("Joystick off", setting(SET_JOYSTICK), 0);
+    tap(400, 300);
     check("Keyboard", tap(BAR_X(1), 40), MENU_KEYBOARD);
     check("closes the bar", m.view, MENU_CLOSED);
 
@@ -95,6 +101,18 @@ int main(int argc, char **argv)
     check("its preview", m.page.px[150 * 800 + 305], 0xe3 >> 3 << 11 | 0xe3 >> 2 << 5 | 0xe3 >> 3);
     tap(MORE_X, ROW_Y(2));
     check("speed readout", setting(SET_SPEED), 1);
+    tap(700, 445);
+    check("second page", m.page_n, 1);
+    save("settings_2.ppm", &m.page);
+    tap(600, ROW_Y(4));
+    check("the key for fire", m.view == MENU_KEY && m.key_for == SET_KEY_FIRE, 1);
+    save("key.ppm", &m.page);
+    tap(600, 30);
+    check("Cancel", m.view == MENU_SETTINGS && setting(SET_KEY_FIRE) == 39, 1);
+    tap(600, ROW_Y(4));
+    tap(12 + 7 * 78 + 30, 100 + 3 * 84 + 30);
+    check("M", m.view == MENU_SETTINGS && setting(SET_KEY_FIRE) == 37, 1);
+    tap(560, 445);
     down(MORE_X, ROW_Y(1));
     save("settings_changed.ppm", &m.page);
     up();

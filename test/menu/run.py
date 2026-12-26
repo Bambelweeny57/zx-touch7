@@ -18,7 +18,7 @@ ZIG = os.environ.get("ZIG", "D:/Github/Tools/zig/ziglang/zig.exe")
 OUT.mkdir(exist_ok=True)
 exe = OUT / "menu_test.exe"
 subprocess.run([ZIG, "cc", "-std=gnu11", "-O2", "-Wall", "-Wextra", "-I", SRC, "-o", exe, HERE / "menu_test.c",
-                SRC / "menu.c", SRC / "gfx.c", SRC / "settings.c", SRC / "files.c"], check=True)
+                SRC / "menu.c", SRC / "gfx.c", SRC / "settings.c", SRC / "files.c", SRC / "keyboard.c"], check=True)
 fav = OUT / "card" / "games" / "01 FAV"          # an SD card
 fav.mkdir(parents=True, exist_ok=True)
 for name in ["MANIC.SNA", "MANIC.TAP", "manic.z80", "notes.txt"]:

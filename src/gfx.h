@@ -33,6 +33,7 @@ typedef enum { ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT } align_t;
 #define ICON_FOLDER     "\x0c"
 #define ICON_PLAY       "\x0d"
 #define ICON_UP         "\x0e"
+#define ICON_DOWN       "\x0f"
 
 void gfx_init(const uint8_t *font_bin);     // src/font.bin (tools/font.py)
 void gfx_fill(gfx_t *g, rect_t r, colour_t colour);

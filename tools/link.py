@@ -14,6 +14,7 @@
     key KEYS            press them together: "ENTER", "CAPS+1", "SYM+P"
     type KEYS           one after another: "J SYM+P SYM+P ENTER"
     tap X Y             touch the LCD (800 x 480)
+    hold X Y SECONDS    the same for longer; the next commands are done meanwhile
     reset               reset the Spectrum
     wait SECONDS        and print the log meanwhile
     log SECONDS         the same
@@ -181,8 +182,11 @@ def main():
             for names in args.pop(0).split():
                 link.press(names)
         elif what == "tap":
-            link.ask(f"tap {number()} {number()}")
+            link.ask(f"tap {number()} {number()} 100")
             time.sleep(0.3)
+        elif what == "hold":
+            link.ask(f"tap {number()} {number()} {int(float(args.pop(0)) * 1000)}")
+            time.sleep(0.05)
         elif what == "reset":
             link.ask("reset")
         elif what in ("wait", "log"):
