@@ -4,7 +4,7 @@
 
 #define FILES_MAX   1000
 
-typedef enum { FILE_FOLDER, FILE_SNA, FILE_Z80, FILE_TAPE } file_kind_t;
+typedef enum { FILE_FOLDER, FILE_SNA, FILE_Z80, FILE_TAP, FILE_TZX } file_kind_t;
 
 typedef struct {
     int count;

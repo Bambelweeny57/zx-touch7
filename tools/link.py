@@ -3,7 +3,7 @@
 
     ~/.platformio/penv/Scripts/python.exe tools/link.py load game.z80 key ENTER wait 2 screen game.png
 
-    load FILE           a .sna or .z80 snapshot, and run it
+    load FILE           a .sna or .z80 snapshot, and run it; or a .tap or .tzx tape: LOAD "" is typed
     save FILE           what the machine is doing now, as a .z80 snapshot
     regs                print the registers
     peek ADDRESS N      print memory
@@ -38,7 +38,7 @@ PAGES = {8: 0x4000, 4: 0x8000, 5: 0xC000}
 
 class Link:
     def __init__(self, port):
-        self.port = serial.Serial(baudrate=115200, timeout=0.1, write_timeout=5)
+        self.port = serial.Serial(baudrate=115200, timeout=0.1, write_timeout=30)
         self.port.port = port
         self.port.dtr = self.port.rts = False       # these can reset the ESP32
         self.port.open()
@@ -153,8 +153,8 @@ def main():
         if what == "load":
             path = Path(args.pop(0))
             kind = path.suffix.lower()[1:]
-            if kind not in ("sna", "z80"):
-                sys.exit("load takes .sna and .z80 files")
+            if kind not in ("sna", "z80", "tap", "tzx"):
+                sys.exit("load takes .sna, .z80, .tap and .tzx files")
             link.ask(f"load {kind}", path.read_bytes())
         elif what == "save":
             Path(args.pop(0)).write_bytes(link.memory()[0])

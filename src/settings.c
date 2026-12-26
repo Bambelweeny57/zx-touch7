@@ -10,6 +10,7 @@ const setting_info_t settings_info[SETTINGS_COUNT] = {
     [SET_VOLUME] = { "volume", "Volume", ICON_SPEAKER, NULL, 11, 7, false },
     [SET_WHITE] = { "white", "White level", ICON_SUN, CHOICES("Normal", "Lighter", "Lightest"), 0, false },
     [SET_SPEED] = { "speed", "Speed readout", ICON_GAUGE, CHOICES("Off", "On"), 0, false },
+    [SET_TAPE_SPEED] = { "tape_speed", "Tape speed", ICON_TAPE, CHOICES("Fast", "Real"), 0, false },
     [SET_JOYSTICK_TYPE] = { "joystick_type", "Joystick type", ICON_JOYSTICK,
                             CHOICES("Kempston", "Sinclair 1 (6-0)", "Sinclair 2 (1-5)", "Cursor", "Own keys"), 0, false },
     [SET_STICK_SIDE] = { "stick_side", "Stick side", ICON_JOYSTICK, CHOICES("Left", "Right"), 0, false },

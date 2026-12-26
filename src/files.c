@@ -22,7 +22,7 @@ static bool is_folder(const char *folder, const struct dirent *e)
 static int kind_of(const char *name)        // by its extension; -1: not for us
 {
     static const struct { const char *ext; file_kind_t kind; } kinds[] = {
-        { ".sna", FILE_SNA }, { ".z80", FILE_Z80 }, { ".tap", FILE_TAPE }, { ".tzx", FILE_TAPE },
+        { ".sna", FILE_SNA }, { ".z80", FILE_Z80 }, { ".tap", FILE_TAP }, { ".tzx", FILE_TZX },
     };
     const char *ext = strrchr(name, '.');
     for (unsigned i = 0; ext && i < sizeof kinds / sizeof *kinds; i++)

@@ -13,6 +13,9 @@ esp_err_t ui_init(i2c_master_bus_handle_t bus);     // after display_init; runs 
 void ui_get_keys(uint8_t keys[8], int *kempston);
 bool ui_paused(void);       // a menu page is open: the Spectrum waits
 bool ui_take_beep(void);    // true once after a change of volume: let it be heard
+tape_t *ui_take_tape(void);     // the same for a tape; it stays until the next one is taken
+// Give the Spectrum a tape. file: from heap_caps_malloc, and ours from now on. Says what is wrong, or NULL
+const char *ui_insert_tape(uint8_t *file, size_t size, bool tzx);
 const snapshot_t *ui_take_snapshot(void);   // once after a snapshot was loaded, otherwise NULL
 void ui_tap(int x, int y, int ms);     // as if a finger touched the LCD there
 bool ui_take_reset(void);   // true once after Reset

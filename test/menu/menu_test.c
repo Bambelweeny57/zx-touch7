@@ -39,7 +39,7 @@ static menu_action_t tap(int x, int y) { down(x, y); return up(); }
 #define MORE_X      740
 #define FILE_X(c)   (12 + (c) * 392 + 190)
 #define FILE_Y(r)   (68 + (r) * 50 + 23)
-#define ROW_Y(r)    (68 + (r) * 68 + 30)
+#define ROW_Y(r)    (68 + (r) * 58 + 25)
 
 int main(int argc, char **argv)
 {
@@ -98,7 +98,7 @@ int main(int argc, char **argv)
     check("down to 0", setting(SET_VOLUME), 0);
     tap(MORE_X, ROW_Y(1));
     check("white level", setting(SET_WHITE), 1);
-    check("its preview", m.page.px[150 * 800 + 305], 0xe3 >> 3 << 11 | 0xe3 >> 2 << 5 | 0xe3 >> 3);
+    check("its preview", m.page.px[140 * 800 + 305], 0xe3 >> 3 << 11 | 0xe3 >> 2 << 5 | 0xe3 >> 3);
     tap(MORE_X, ROW_Y(2));
     check("speed readout", setting(SET_SPEED), 1);
     tap(700, 445);
@@ -118,7 +118,7 @@ int main(int argc, char **argv)
     up();
     tap(100, 445);
     check("Defaults", setting(SET_VOLUME) == 7 && !setting(SET_WHITE) && !setting(SET_SPEED), 1);
-    check("the preview too", m.page.px[150 * 800 + 305], 0xd7 >> 3 << 11 | 0xd7 >> 2 << 5 | 0xd7 >> 3);
+    check("the preview too", m.page.px[140 * 800 + 305], 0xd7 >> 3 << 11 | 0xd7 >> 2 << 5 | 0xd7 >> 3);
     tap(600, 30);
     check("Close", m.view, MENU_CLOSED);
 
@@ -169,7 +169,7 @@ int main(int argc, char **argv)
     check("into a folder: only what we know", files.count, 3);
     check("sorted, capitals or not", !strcmp(files.name[2], "manic.z80") && files_kind(&files, 2) == FILE_Z80, 1);
     save("games_folder.ppm", &m.page);
-    check("a tape does nothing yet", tap(FILE_X(0), FILE_Y(1)), MENU_NOTHING);
+    check("a tape", tap(FILE_X(0), FILE_Y(1)) == MENU_LOAD && files_kind(&files, m.chosen) == FILE_TAP, 1);
     check("a snapshot", tap(FILE_X(0), FILE_Y(0)), MENU_LOAD);
     tap(100, 445);
     check("Up", !strcmp(m.folder, "card/games"), 1);

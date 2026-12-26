@@ -112,9 +112,19 @@ PowerShell. Tell the user before every upload.
   card its first clocks with CS high, then keep it low (nothing else is on that bus). Opening Games checks
   the card again, so it can be changed.
 - `src/files.c` lists a folder; the page starts in `/games` if the card has it, else at its root (the user's
-  card has folders 0 FAV, 123, a to z there). Tapes are shown greyed out until they can be loaded.
+  card has folders 0 FAV, 123, a to z there).
 - `components/spectrum/snapshot.c`: reads 48K `.sna` and `.z80` (versions 1-3), refuses 128K ones, writes `.z80`.
   Loaded into PSRAM on core 0, then taken over by the Spectrum's task between two frames.
+
+## Tapes
+- `components/spectrum/tape.c` turns `.tap` and `.tzx` into the signal; not supported: CSW (18h) and
+  generalized data (19h) blocks. `tape_open` checks the whole file first.
+- Choosing a tape resets the Spectrum and types LOAD "" (`spectrum_load_tape`). It plays when something reads the
+  EAR port like a loader (`listen`), and stops after 60 frames of quiet, so there are no Play / Stop buttons.
+- Setting "Tape speed": Fast (default; user agreed 2026-12-26) or Real. Fast: when the ROM's LD-BYTES does its first
+  IN (PC = 0564h) a standard block is loaded at once (`load_bytes`; the ROM is not changed), and other blocks play
+  with frames skipped (`skip_frames` in `src/main.c`).
+- The file stays in PSRAM while in use; `ui_insert_tape` keeps the one in use and the next.
 
 ## PC link: use it to test on the board
 - `tools/link.py` (its help lists the commands) over the USB socket, `src/link.c` on the board: load and save
@@ -124,10 +134,15 @@ PowerShell. Tell the user before every upload.
 - A 5-frame key press is too short for Manic Miner's title screen; `key` holds for 10.
 
 ## Joysticks and I2C (agreed 2026-12-26)
+- Plan for the expander (user, 2026-12-26): probably a Pi Pico as an I2C device at a free address, which can also be
+  the USB host for a joypad; else SX1509 at 0x70 / 0x71 or TCA9539. The user cannot get the AW9523B, and an MCP23017
+  clashes with the CH422G. The S3's own USB socket stays for the PC (ESP-IDF 5.2.1 has no hub support either).
 - On-screen joystick in the side borders (`src/joystick.c`, `test/joystick/run.py`): stick left, fire right
   (user, 2026-12-26; a setting swaps them); Kempston, Sinclair 1 (6-0) and 2 (1-5), Cursor, own keys. The
   Joystick button in the bar turns it on and off, and that is saved too (`SET_JOYSTICK`, not on the page).
   Its round pads are laid over the picture in the LCD interrupt (`add_pads`), so the border shows around them.
+- The Kempston interface is there from power on: games look for it once, when they start. No ENTER button by the
+  joystick (tried; the user does not want it, 2026-12-26).
 - With it on, touches at the sides (200 pixels, from line 120 down) are the joystick's; the middle opens the menu.
 - The Kempston port (A5-A7 low) only answers while the joystick is on and set to Kempston.
 - Manic Miner looks for a Kempston only before its title screen (flag at 8459h), and the snapshots in `games/`
@@ -150,7 +165,7 @@ must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved o
 - [x] Menu bar and settings
 - [x] SD card, saved settings, Games page, 48K .sna / .z80
 - [x] PC link
-- [ ] Tapes from SD (.tap / .tzx)
+- [x] Tapes from SD (.tap / .tzx)
 - [x] On-screen joystick
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
 
