@@ -1,5 +1,6 @@
 // zx-touch7 - a ZX Spectrum 48K on the LCD, with a touch keyboard
 #include <string.h>
+#include "audio.h"
 #include "board.h"
 #include "display.h"
 #include "expander.h"
@@ -48,17 +49,18 @@ static void spectrum_task(void *arg)
         total_us += us;
         if (us > max_us) max_us = us;
         frames++;
-        display_show(screens[back]);
+        display_show(screens[back]);            // first: it keeps the time for the sound as well
+        audio_write(s->sound, s->sound_n);
 
         if (frames == 250) {                    // 5 seconds
             display_get_stats(&now);
             uint32_t lcd_frames = now.frames - was.frames;
             double hz = lcd_frames * 1e6 / (double)(now.last_us - was.last_us);
             ESP_LOGI(TAG, "LCD %.3f Hz (aim %.3f), frame %lu-%lu us, drawing %lu us; "
-                     "Spectrum %lu us a frame, longest %lu, %ld late",
+                     "Spectrum %lu us a frame, longest %lu, %ld late; %lu sound gaps",
                      hz, display_nominal_hz(), (unsigned long)now.min_us, (unsigned long)now.max_us,
                      (unsigned long)(now.draw_us / lcd_frames), (unsigned long)(total_us / frames),
-                     (unsigned long)max_us, (long)(lcd_frames - frames));
+                     (unsigned long)max_us, (long)(lcd_frames - frames), (unsigned long)audio_gaps());
             was = now;
             total_us = max_us = frames = 0;
         }
@@ -82,6 +84,7 @@ void app_main(void)
     for (int i = 0; i < 2; i++) screens[i] = internal_ram(SCREEN_WORDS * sizeof(uint32_t));
     ESP_ERROR_CHECK(display_init(screens[0]));      // its interrupt: on this core, 0
     ESP_ERROR_CHECK(expander_write(EXIO_BACKLIGHT, 0));
+    if (audio_init() != ESP_OK) ESP_LOGE(TAG, "no sound");
     // Without touch the Spectrum still runs
     if (ui_init(bus) != ESP_OK) ESP_LOGE(TAG, "no touch keyboard");
     xTaskCreatePinnedToCore(spectrum_task, "spectrum", 4096, NULL, 5, NULL, 1);

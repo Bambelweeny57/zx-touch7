@@ -79,6 +79,9 @@ PowerShell. Tell the user before every upload.
 - Runs on core 1 from internal RAM (`linker.lf`). It has to be a component for that: PlatformIO links
   the files in `src/` directly, so linker fragments do not reach them.
 - `display_show` waits for the LCD to take the screen: that is what keeps the 50.080 Hz.
+- Sound: 48 kHz is exactly 875/12 T-states a sample, and LCD, Spectrum and I2S share one crystal, so a
+  frame is 958.464 samples and nothing drifts: no resampling. `spectrum_frame` leaves the samples in
+  `sound`; `src/audio.c` keeps 20 to 40 ms queued and counts the times it ran dry ("sound gaps").
 - Not checked against real hardware or timing test programs yet: floating bus and border positions.
 
 ## Touch keyboard
@@ -96,8 +99,9 @@ PowerShell. Tell the user before every upload.
 - [x] Z80 core (our own), tested on the PC
 - [x] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
 - [x] Touch keyboard (GT911)
-- [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), beeper + AY mixed to I2S
+- [x] Beeper through the DAC (heard on the board 2026-12-26)
 - [ ] Load games from SD (.tap / .tzx / .z80 / .sna)
+- [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), AY mixed with the beeper
 
 ## Folders
 - `images/`: the user's photos for Claude to look at. Git-ignored (location data).
