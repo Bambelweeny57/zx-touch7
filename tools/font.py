@@ -107,7 +107,22 @@ def right(d, s):
     d.line(s(12, 6, 22, 16, 12, 26), fill=255, width=int(4.4 * U), joint="curve")
 
 
-ICONS = [cassette, keyboard, joystick, gear, reset, speaker, sun, gauge, tick, left, right]   # 1, 2...: src/gfx.h
+def folder(d, s):
+    d.rounded_rectangle(s(2, 5, 14, 14), 2 * U, fill=255)
+    d.rounded_rectangle(s(2, 8.5, 30, 27), int(2.5 * U), fill=255)
+    d.rectangle(s(2, 11.6, 30, 12.8), fill=0)
+
+
+def play(d, s):
+    d.polygon(s(8, 4, 27, 16, 8, 28), fill=255)
+
+
+def up(d, s):
+    d.line(s(6, 21, 16, 11, 26, 21), fill=255, width=int(4.4 * U), joint="curve")
+
+
+ICONS = [cassette, keyboard, joystick, gear, reset, speaker, sun, gauge, tick, left, right,
+         folder, play, up]   # 1, 2...: src/gfx.h
 
 
 def pack(img):                          # 4 bits a pixel, the left one in the high half

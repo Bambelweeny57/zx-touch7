@@ -2,4 +2,4 @@
 [mapping:spectrum]
 archive: libspectrum.a
 entries:
-    * (noflash)
+    spectrum (noflash)

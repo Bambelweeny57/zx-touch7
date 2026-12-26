@@ -176,6 +176,24 @@ void display_panels(const display_panels_t *p)
     portEXIT_CRITICAL(&lock);
 }
 
+void display_picture(uint16_t *out)
+{
+    portENTER_CRITICAL(&lock);
+    const display_panels_t p = panels;
+    portEXIT_CRITICAL(&lock);
+    for (int y = 0; y < LCD_H; y++, out += LCD_W) {
+        const int below = y - (LCD_H - p.bottom_lines);
+        if (y < p.top_lines) {
+            memcpy(out, p.top + y * LCD_W, LCD_W * 2);
+        } else if (below >= 0) {
+            memcpy(out, p.bottom + below * LCD_W, LCD_W * 2);
+        } else {
+            const uint8_t *in = (const uint8_t *)(shown + (y / 2 + p.picture_up) * SCREEN_LINE_WORDS);
+            for (int i = 0; i < SCREEN_W / 2; i++) memcpy(out + 4 * i, two_pixels[in[i]], 8);
+        }
+    }
+}
+
 void display_set_white(int level)
 {
     for (int v = 0; v < 256; v++) {

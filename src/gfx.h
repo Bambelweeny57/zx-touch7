@@ -30,6 +30,9 @@ typedef enum { ALIGN_LEFT, ALIGN_CENTRE, ALIGN_RIGHT } align_t;
 #define ICON_TICK       "\x09"
 #define ICON_LEFT       "\x0a"
 #define ICON_RIGHT      "\x0b"
+#define ICON_FOLDER     "\x0c"
+#define ICON_PLAY       "\x0d"
+#define ICON_UP         "\x0e"
 
 void gfx_init(const uint8_t *font_bin);     // src/font.bin (tools/font.py)
 void gfx_fill(gfx_t *g, rect_t r, colour_t colour);

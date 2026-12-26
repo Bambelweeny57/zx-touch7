@@ -1,6 +1,7 @@
 // Tests the menu (src/menu.c, gfx.c, settings.c) on the PC, and saves pictures of it as .ppm
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include "menu.h"
 #include "settings.h"
 
@@ -36,6 +37,8 @@ static menu_action_t tap(int x, int y) { down(x, y); return up(); }
 #define BAR_X(b)    (10 + (b) * 137 + 64)
 #define LESS_X      460
 #define MORE_X      740
+#define FILE_X(c)   (12 + (c) * 392 + 190)
+#define FILE_Y(r)   (68 + (r) * 50 + 23)
 #define ROW_Y(r)    (68 + (r) * 68 + 30)
 
 int main(int argc, char **argv)
@@ -46,7 +49,8 @@ int main(int argc, char **argv)
     fclose(f);
     gfx_init(font);
     settings_defaults();
-    menu_init(&m, bar, page);
+    static files_t files;
+    menu_init(&m, bar, page, &files);
     save("bar.ppm", &m.bar);
 
     check("closed at first", m.view, MENU_CLOSED);
@@ -57,7 +61,7 @@ int main(int argc, char **argv)
     check("a tap on the picture closes it", m.view, MENU_CLOSED);
     tap(BAR_X(1), 40);
     check("where the buttons will be: only opens it", m.view, MENU_BAR);
-    check("Games is not ready", tap(BAR_X(0), 40) == MENU_NOTHING && m.view == MENU_BAR, 1);
+    check("Joystick is not ready", tap(BAR_X(2), 40) == MENU_NOTHING && m.view == MENU_BAR, 1);
     check("Keyboard", tap(BAR_X(1), 40), MENU_KEYBOARD);
     check("closes the bar", m.view, MENU_CLOSED);
 
@@ -99,6 +103,70 @@ int main(int argc, char **argv)
     check("the preview too", m.page.px[150 * 800 + 305], 0xd7 >> 3 << 11 | 0xd7 >> 2 << 5 | 0xd7 >> 3);
     tap(600, 30);
     check("Close", m.view, MENU_CLOSED);
+
+    // ---- The settings file
+    setting_set(SET_VOLUME, 3);
+    setting_set(SET_WHITE, 2);
+    check("save", settings_save("test.cfg"), 1);
+    settings_defaults();
+    check("load", settings_load("test.cfg"), 1);
+    check("volume from the file", setting(SET_VOLUME), 3);
+    check("white level from the file", setting(SET_WHITE), 2);
+    f = fopen("test.cfg", "w");
+    fputs("rubbish\n=\nvolume=\nwhite=99\nnew=1\r\nspeed = 1\r\n", f);
+    fclose(f);
+    settings_load("test.cfg");
+    check("no number: stays", setting(SET_VOLUME), 3);
+    check("too much: the last choice", setting(SET_WHITE), 2);
+    check("spaces and CR LF", setting(SET_SPEED), 1);
+    check("no file", settings_load("none.cfg"), 0);
+
+    // ---- The Games page
+    char path[300];
+    tap(400, 300);
+    check("Games", tap(BAR_X(0), 40), MENU_OPEN_GAMES);
+    menu_games(&m, "card", "card/games", "No SD card");
+    check("no card: the page opens", m.view, MENU_GAMES);
+    save("games_no_card.ppm", &m.page);
+    tap(600, 30);
+    check("and closes", m.view, MENU_CLOSED);
+    menu_games(&m, "card", "card/games", NULL);
+    check("folders and files", files.count, 22);
+    check("folders first", !strcmp(files.name[0], "01 FAV") && files_kind(&files, 0) == FILE_FOLDER, 1);
+    save("games.ppm", &m.page);
+    tap(700, 445);
+    check("More", m.files_page, 1);
+    check("a file on the second page", tap(FILE_X(0), FILE_Y(0)), MENU_LOAD);
+    check("its path", menu_path(&m, path, sizeof path) && !strcmp(path, "card/games/Game 12 with a rather long name, the 48K version.z80"), 1);
+    menu_loaded(&m, "Needs a 128K Spectrum");
+    check("not loaded: the page stays", m.view, MENU_GAMES);
+    save("games_problem.ppm", &m.page);
+    menu_loaded(&m, NULL);
+    check("loaded: it closes", m.view, MENU_CLOSED);
+    menu_games(&m, "card", "card/games", NULL);
+    check("opens where it was", m.files_page, 1);
+    tap(560, 445);
+    check("Back", m.files_page, 0);
+    tap(FILE_X(0), FILE_Y(0));
+    check("into a folder: only what we know", files.count, 3);
+    check("sorted, capitals or not", !strcmp(files.name[2], "manic.z80") && files_kind(&files, 2) == FILE_Z80, 1);
+    save("games_folder.ppm", &m.page);
+    check("a tape does nothing yet", tap(FILE_X(0), FILE_Y(1)), MENU_NOTHING);
+    check("a snapshot", tap(FILE_X(0), FILE_Y(0)), MENU_LOAD);
+    tap(100, 445);
+    check("Up", !strcmp(m.folder, "card/games"), 1);
+    tap(FILE_X(0), FILE_Y(1));
+    check("an empty folder", files.count, 0);
+    save("games_empty.ppm", &m.page);
+    tap(100, 445);
+    tap(100, 445);
+    check("Up to the card itself", !strcmp(m.folder, "card") && files.count == 1, 1);
+    tap(100, 445);
+    check("and no further", strcmp(m.folder, "card"), 0);
+    menu_games(&m, "card", "card/nothing", NULL);
+    check("no games folder: the card itself", !strcmp(m.folder, "card") && files.count == 1, 1);
+    menu_games(&m, "gone", "gone/games", NULL);
+    check("a card that cannot be read", m.message && !files.count, 1);
 
     printf("menu: %d checks, %d failed\n", count, failed);
     return failed != 0;

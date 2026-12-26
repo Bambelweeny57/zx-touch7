@@ -26,6 +26,11 @@
 #define EXIO_USB_SEL    (1 << 5)    // MUST stay low: high gives GPIO 19/20 to CAN and kills the USB
 #define EXIO_LCD_VDD_EN (1 << 6)    // high = LCD powered
 
+// SD card (SPI); its chip select is EXIO_SD_CS
+#define PIN_SD_MOSI     11
+#define PIN_SD_SCK      12
+#define PIN_SD_MISO     13
+
 // PCM5102 DAC on the UART2 header and the Sensor AD connector. The UART slide switch must be on
 // UART2; SCK of the DAC to GND
 #define PIN_I2S_BCK     44          // UART2 RXD
