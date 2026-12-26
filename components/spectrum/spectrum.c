@@ -56,6 +56,41 @@ static void draw(spectrum_t *s, int32_t t)
     }
 }
 
+// ---- Sound
+
+#define T_UNITS         12              // sound_at and sound_left count these in a T-state
+#define SAMPLE_UNITS    875             // and these in a sample
+
+// The loudspeaker's level: bit 1 is the loudspeaker (bit 4 of port FEh), bit 0 MIC, which is faintly
+// heard too. In proportion to an issue 3 board's voltages: 0.34, 0.66, 3.56, 3.70
+static const int16_t levels[4] = { 0, 762, 7667, 8000 };
+
+static void sample(spectrum_t *s, int32_t in)
+{
+    // A high-pass filter (8 Hz) takes the constant part away, as the Spectrum's own circuit does
+    s->sound_out = s->sound_out - (s->sound_out >> 10) + ((in - s->sound_in) << 8);
+    s->sound_in = in;
+    if (s->sound_n < SOUND_MAX) s->sound[s->sound_n++] = s->sound_out >> 8;
+}
+
+// Make the sound up to time t, at the level there has been since the last call. Each sample is the
+// average over its whole length, so that edges between samples are not lost
+static void sound(spectrum_t *s, int32_t t)
+{
+    const int32_t level = levels[(s->out_fe >> 3) & 3];
+    int32_t units = t * T_UNITS - s->sound_at;
+    if (units <= 0) return;
+    s->sound_at += units;
+    while (units >= s->sound_left) {
+        units -= s->sound_left;
+        sample(s, (s->sound_sum + level * s->sound_left) / SAMPLE_UNITS);
+        s->sound_sum = 0;
+        s->sound_left = SAMPLE_UNITS;
+    }
+    s->sound_sum += level * units;
+    s->sound_left -= units;
+}
+
 // ---- Contention: while it draws, the ULA holds up the CPU's accesses to 4000h-7fffh and to its port
 
 static inline bool contended(uint16_t a) { return a >> 14 == 1; }
@@ -148,6 +183,7 @@ static void port_out(z80_t *z, uint16_t a, uint8_t v)
             draw(s, z->t);
             s->border = v & 7;
         }
+        if ((v ^ s->out_fe) & 0x18) sound(s, z->t);
         s->out_fe = v;
     }
     io_end(z, a);
@@ -180,6 +216,7 @@ void spectrum_init(spectrum_t *s, const uint8_t *rom)
     }
     memset(s, 0, sizeof *s);
     s->rom = rom;
+    s->sound_left = SAMPLE_UNITS;
     spectrum_reset(s);
 }
 
@@ -189,11 +226,14 @@ void spectrum_frame(spectrum_t *s, uint32_t *screen)
     s->screen = screen;
     s->draw_line = s->draw_col = 0;
     s->draw_t = line_start(0);
+    s->sound_n = 0;
 
     // INT is only low for a moment: if interrupts are off all that time, this one is lost
     while (z->t < INT_T && !z80_interrupt(z)) z80_step(z);
     z80_run(z, SPECTRUM_FRAME_T);
     draw(s, SPECTRUM_FRAME_T);
+    sound(s, SPECTRUM_FRAME_T);
+    s->sound_at -= SPECTRUM_FRAME_T * T_UNITS;
     z80_rebase(z, SPECTRUM_FRAME_T);
     s->flash_frames++;
     (void)z80_nmi;

@@ -14,6 +14,10 @@
 #define SCREEN_LINE_WORDS   (SCREEN_W / 8)
 #define SCREEN_WORDS        (SCREEN_LINE_WORDS * SCREEN_H)
 
+// The sound: one sample is 3500000 / 48000 = 875 / 12 T-states, so a frame has 958.464 of them
+#define SOUND_RATE          48000
+#define SOUND_MAX           960         // in one frame
+
 typedef struct {
     z80_t cpu;                          // first: the CPU's hooks get from it to the rest
     const uint8_t *rom;                 // 16 KB
@@ -28,9 +32,17 @@ typedef struct {
     uint32_t *screen;
     int draw_line, draw_col;
     int32_t draw_t;
+    // The sound of the last frame (mono), and how far it has been made
+    int16_t sound[SOUND_MAX];
+    int sound_n;
+    int32_t sound_at;                   // time, in 1/12 T-states
+    int32_t sound_left;                 // of the present sample, the same
+    int32_t sound_sum;                  // level x time in it so far
+    int32_t sound_in, sound_out;        // filter: the last sample before and after it
 } spectrum_t;
 
 void spectrum_init(spectrum_t *s, const uint8_t *rom);      // clears everything, and resets
 void spectrum_reset(spectrum_t *s);
-// One frame, from one interrupt to the next. Draws it into screen (SCREEN_WORDS long)
+// One frame, from one interrupt to the next. Draws it into screen (SCREEN_WORDS long), and leaves
+// sound_n samples of sound in sound
 void spectrum_frame(spectrum_t *s, uint32_t *screen);

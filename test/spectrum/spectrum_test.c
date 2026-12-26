@@ -1,6 +1,7 @@
 // Tests the 48K Spectrum (components/spectrum) on the PC. Built and run by run.py. Writes pictures of the
 // screen into the folder it runs in, as .ppm
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 #include "spectrum.h"
@@ -36,7 +37,43 @@ static void save(const char *name)
     fclose(f);
 }
 
-static void frames(int n) { while (n--) spectrum_frame(&s, screen); }
+static int16_t heard[SOUND_RATE * 4];       // the sound of the frames since heard_n was made 0
+static int heard_n;
+
+static void frames(int n)
+{
+    while (n--) {
+        spectrum_frame(&s, screen);
+        for (int i = 0; i < s.sound_n && heard_n < SOUND_RATE * 4; i++) heard[heard_n++] = s.sound[i];
+    }
+}
+
+static void save_wav(const char *name)
+{
+    const uint32_t bytes = heard_n * 2, riff = bytes + 36, sixteen = 16, rate = SOUND_RATE, byte_rate = SOUND_RATE * 2;
+    const uint16_t format[2] = { 1, 1 }, align[2] = { 2, 16 };
+    FILE *f = fopen(name, "wb");
+    fwrite("RIFF", 1, 4, f); fwrite(&riff, 4, 1, f); fwrite("WAVEfmt ", 1, 8, f); fwrite(&sixteen, 4, 1, f);
+    fwrite(format, 2, 2, f); fwrite(&rate, 4, 1, f); fwrite(&byte_rate, 4, 1, f); fwrite(align, 2, 2, f);
+    fwrite("data", 1, 4, f); fwrite(&bytes, 4, 1, f); fwrite(heard, 2, heard_n, f);
+    fclose(f);
+}
+
+// The last tone in the heard sound (after any silence of 1000 samples), by its rising edges
+typedef struct { int first, last, cycles, peak; } tone_t;
+static tone_t tone(void)
+{
+    tone_t r = { 0, 0, 0, 0 };
+    for (int i = 2; i < heard_n; i++) {
+        if (heard[i] - heard[i - 2] < 4000 || (r.cycles && i - r.last < 4)) continue;
+        if (!r.cycles || i - r.last > 1000) { r.first = i; r.cycles = 0; }
+        r.last = i;
+        r.cycles++;
+    }
+    for (int i = r.last - 4800 > 0 ? r.last - 4800 : 0; i < r.last; i++)
+        if (abs(heard[i]) > r.peak) r.peak = abs(heard[i]);
+    return r;
+}
 
 // A line of text off the drawn picture, by the ROM's own characters
 static const char *text(int row)
@@ -113,6 +150,32 @@ int main(void)
     check_text(0, "HI");
     check_text(23, "0 OK, 10:2");
     check("BORDER 1", pixel(0, 100), 1);
+
+    // ---- Sound
+    spectrum_init(&s, ROM48);
+    int samples = 0;
+    for (int i = 0; i < 125; i++) { frames(1); samples += s.sound_n; }
+    check("samples in 125 frames", samples, 119808);           // 125 x 958.464 exactly
+    heard_n = 0;
+    frames(50);
+    int loudest = 0;
+    for (int i = 0; i < heard_n; i++) if (abs(heard[i]) > loudest) loudest = abs(heard[i]);
+    check("silence", loudest, 0);
+
+    // BEEP 1,0: E mode (both shifts), then symbol shift Z
+    key(7, 1, 0, 0); key(0, 1, 7, 1);
+    key(3, 0, -1, 0); key(7, 1, -1, 0);                       // 1, then symbol shift N for the comma
+    key(7, 3, 7, 1); key(4, 0, -1, 0);
+    heard_n = 0;
+    key(6, 0, -1, 0);
+    frames(70);
+    save_wav("beep.wav");
+    tone_t beep = tone();
+    double hz = (beep.cycles - 1) * (double)SOUND_RATE / (beep.last - beep.first);
+    printf("BEEP 1,0: %.2f Hz, %d cycles\n", hz, beep.cycles);
+    check("middle C (261.63 Hz)", hz > 261.1 && hz < 262.1, 1);
+    check("cycles in a second of it", beep.cycles, 262);         // the ROM rounds 261.63
+    check("level, centred", beep.peak > 3500 && beep.peak < 4500, 1);
 
     // ---- Contention: a NOP (4 T-states) in contended memory at every point of the ULA's 8
     static const int want[8] = { 6, 5, 4, 3, 2, 1, 0, 0 };
