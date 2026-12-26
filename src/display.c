@@ -1,6 +1,7 @@
 #include "display.h"
 #include "board.h"
 #include "expander.h"
+#include "joystick.h"
 #include "spectrum.h"
 #include <string.h>
 #include "esp_attr.h"
@@ -65,6 +66,17 @@ static inline const uint16_t *panel_at(int y, int *end)
     return y < bottom ? NULL : panels.bottom + (y - bottom) * LCD_W;
 }
 
+// Put line y of the joystick's pads over a line of picture
+static inline __attribute__((always_inline)) void add_pads(uint16_t *line, int y, const display_panels_t *p)
+{
+    y -= PAD_Y;
+    if (!p->left || y < 0 || y >= PAD_SIZE) return;
+    const int from = pad_span[y][0], bytes = (pad_span[y][1] - from) * 2;
+    if (bytes <= 0) return;
+    memcpy(line + from, p->left + y * PAD_SIZE + from, bytes);
+    memcpy(line + LCD_W - PAD_SIZE + from, p->right + y * PAD_SIZE + from, bytes);
+}
+
 // The driver wants the next BOUNCE_LINES lines, from pixel pos on
 static bool IRAM_ATTR on_bounce_empty(esp_lcd_panel_handle_t panel, void *buf, int pos, int bytes, void *ctx)
 {
@@ -100,6 +112,8 @@ static bool IRAM_ATTR on_bounce_empty(esp_lcd_panel_handle_t panel, void *buf, i
             }
             memcpy(out, out - LCD_W / 2, LCD_W * 2);
             out += LCD_W / 2;
+            add_pads((uint16_t *)(out - LCD_W), y, &panels);
+            add_pads((uint16_t *)(out - LCD_W / 2), y + 1, &panels);
         }
     }
     if (end < LCD_H) {                          // have the cache fetch the next lines from PSRAM meanwhile
@@ -190,6 +204,7 @@ void display_picture(uint16_t *out)
         } else {
             const uint8_t *in = (const uint8_t *)(shown + (y / 2 + p.picture_up) * SCREEN_LINE_WORDS);
             for (int i = 0; i < SCREEN_W / 2; i++) memcpy(out + 4 * i, two_pixels[in[i]], 8);
+            add_pads(out, y, &p);
         }
     }
 }

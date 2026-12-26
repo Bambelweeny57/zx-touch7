@@ -15,6 +15,19 @@ static const uint8_t wiring[KEYBOARD_ROWS * KEYBOARD_COLS] = {
 #define CAPS_SHIFT      30
 #define SYMBOL_SHIFT    38
 
+const char *keyboard_name(int key)
+{
+    static const char *const names[KEYBOARD_ROWS * KEYBOARD_COLS] = {
+        "1", "2", "3", "4", "5", "6", "7", "8", "9", "0",
+        "Q", "W", "E", "R", "T", "Y", "U", "I", "O", "P",
+        "A", "S", "D", "F", "G", "H", "J", "K", "L", "Enter",
+        "Caps", "Z", "X", "C", "V", "B", "N", "M", "Sym", "Space",
+    };
+    return names[key];
+}
+
+void keyboard_press(uint8_t matrix[8], int key) { matrix[wiring[key] >> 4] |= 1 << (wiring[key] & 15); }
+
 static bool is_shift(int key) { return key == CAPS_SHIFT || key == SYMBOL_SHIFT; }
 
 static int key_at(int x, int y)
@@ -97,6 +110,6 @@ void keyboard_update(keyboard_t *k, const touch_point_t *points, int n)
 
     memset(k->matrix, 0, sizeof k->matrix);
     for (int key = 0; key < KEYBOARD_ROWS * KEYBOARD_COLS; key++)
-        if (pressed >> key & 1) k->matrix[wiring[key] >> 4] |= 1 << (wiring[key] & 15);
+        if (pressed >> key & 1) keyboard_press(k->matrix, key);
     k->lit = pressed | k->latched;
 }

@@ -79,7 +79,7 @@ static void spectrum_task(void *arg)
         if (ui_take_reset()) spectrum_reset(s);
         const snapshot_t *snapshot = ui_take_snapshot();
         if (snapshot) snapshot_restore(s, snapshot);
-        ui_get_keys(s->keys);
+        ui_get_keys(s->keys, &s->kempston);
         link_serve(s, screens[back ^ 1]);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);

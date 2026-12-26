@@ -2,6 +2,7 @@
 #include "audio.h"
 #include "board.h"
 #include "display.h"
+#include "joystick.h"
 #include "keyboard.h"
 #include "menu.h"
 #include "settings.h"
@@ -36,6 +37,8 @@ static const char *TAG = "ui";
 static uint16_t *image;             // the keyboard as shown, in PSRAM
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static uint8_t keys_now[8], keys_since[8];
+static int kempston_now = -1, kempston_since;
+static gfx_t stick, fire;           // the joystick's pads, in PSRAM
 static menu_t menu;
 static volatile bool paused, reset, beep;
 static snapshot_t *snapshot;        // in PSRAM
@@ -119,12 +122,32 @@ static void load_chosen(void)
     menu_loaded(&menu, problem);
 }
 
+// Keyboard and joystick (JOY_ bits) to the Spectrum
+static void press(const keyboard_t *k, int joystick)
+{
+    uint8_t keys[8];
+    memcpy(keys, k->matrix, 8);
+    int kempston = setting(SET_JOYSTICK) ? joystick_keys(joystick, keys) : -1;
+    portENTER_CRITICAL(&lock);
+    for (int i = 0; i < 8; i++) keys_since[i] |= keys_now[i] = keys[i];
+    kempston_now = kempston;
+    if (kempston > 0) kempston_since |= kempston;
+    portEXIT_CRITICAL(&lock);
+}
+
+static void use_joystick(const keyboard_t *k, int bits)
+{
+    static int drawn = 0;
+    press(k, bits);
+    if ((bits ^ drawn) & ~JOY_FIRE) joystick_draw_stick(&stick, bits);
+    if ((bits ^ drawn) & JOY_FIRE) joystick_draw_fire(&fire, bits);
+    drawn = bits;
+}
+
 static void use_keys(const keyboard_t *k)
 {
     static uint64_t drawn;
-    portENTER_CRITICAL(&lock);
-    for (int i = 0; i < 8; i++) keys_since[i] |= keys_now[i] = k->matrix[i];
-    portEXIT_CRITICAL(&lock);
+    press(k, 0);
     for (uint64_t changed = drawn ^ k->lit; changed; changed &= changed - 1) {
         int key = __builtin_ctzll(changed);
         draw_key(key, k->lit >> key & 1);
@@ -143,22 +166,28 @@ static void slide(const keyboard_t *k)
 {
     static int up, down;                        // LCD lines of the keyboard, and of the menu
     static const gfx_t *top = &menu.bar;        // the one that is out, or was last
+    static bool pads, right;                    // the joystick is shown, and its stick on the right
+    const bool was_pads = pads, was_right = right;
     int was_up = up, was_down = down;
     const gfx_t *was_top = top;
     if (menu.view != MENU_CLOSED) top = menu.view == MENU_BAR ? &menu.bar : &menu.page;
     up = towards(up, k->shown ? KEYBOARD_H : 0, SLIDE_STEP);
     down = towards(down, menu.view != MENU_CLOSED ? top->h : 0, top->h > MENU_BAR_H ? PAGE_STEP : SLIDE_STEP);
-    if (up == was_up && down == was_down && top == was_top) return;
+    pads = setting(SET_JOYSTICK) && !up;
+    right = setting(SET_STICK_SIDE);
+    if (up == was_up && down == was_down && top == was_top && pads == was_pads && right == was_right) return;
     display_panels(&(display_panels_t){
         .top = top->px + (top->h - down) * LCD_W, .top_lines = down,
         .bottom = image, .bottom_lines = up, .picture_up = up * HIDDEN_LINES / KEYBOARD_H,
+        .left = !pads ? NULL : right ? fire.px : stick.px, .right = !pads ? NULL : right ? stick.px : fire.px,
     });
 }
 
 static void ui_task(void *arg)
 {
     keyboard_t k = { 0 };
-    enum { NOBODY, TO_MENU, TO_KEYBOARD } touch = NOBODY;       // who has the fingers, until all are up
+    joystick_t j = { 0 };
+    enum { NOBODY, TO_MENU, TO_KEYBOARD, TO_JOYSTICK } touch = NOBODY;       // who has the fingers, until all are up
     unsigned changes = settings_changes();
     for (;;) {
         touch_point_t points[TOUCH_MAX];
@@ -167,10 +196,16 @@ static void ui_task(void *arg)
             points[0] = tap;
             n = --tap_polls ? 1 : 0;
         }
-        if (n > 0 && touch == NOBODY) touch = k.shown ? TO_KEYBOARD : TO_MENU;
+        if (n > 0 && touch == NOBODY) {
+            bool joystick = setting(SET_JOYSTICK) && menu.view == MENU_CLOSED && joystick_wants(&points[0]);
+            touch = k.shown ? TO_KEYBOARD : joystick ? TO_JOYSTICK : TO_MENU;
+        }
         if (n >= 0 && touch == TO_KEYBOARD) {
             keyboard_update(&k, points, n);
             use_keys(&k);
+        } else if (n >= 0 && touch == TO_JOYSTICK) {
+            joystick_update(&j, points, n, setting(SET_STICK_SIDE));
+            use_joystick(&k, j.bits);
         } else if (n >= 0 && touch == TO_MENU) {
             menu_action_t action = menu_update(&menu, points, n);
             if (action == MENU_KEYBOARD) k.shown = true;
@@ -184,16 +219,17 @@ static void ui_task(void *arg)
         if (changes != settings_changes()) {
             changes = settings_changes();
             use_settings();
+            press(&k, 0);                       // the Kempston interface may have come or gone
         }
         slide(&k);
         vTaskDelay(pdMS_TO_TICKS(POLL_MS));
     }
 }
 
-void ui_tap(int x, int y)
+void ui_tap(int x, int y, int ms)
 {
     tap = (touch_point_t){ .id = 0, .x = x, .y = y };
-    tap_polls = 20;
+    tap_polls = ms / POLL_MS + 1;
 }
 
 bool ui_paused(void) { return paused; }
@@ -209,18 +245,18 @@ bool ui_take_beep(void) { return take(&beep); }
 const snapshot_t *ui_take_snapshot(void) { return take(&loaded) ? snapshot : NULL; }
 bool ui_take_reset(void) { return take(&reset); }
 
-void ui_get_keys(uint8_t keys[8])
+void ui_get_keys(uint8_t keys[8], int *kempston)
 {
     portENTER_CRITICAL(&lock);
     memcpy(keys, keys_since, 8);
     memcpy(keys_since, keys_now, 8);
+    *kempston = kempston_now < 0 ? -1 : kempston_since | kempston_now;
+    kempston_since = 0;
     portEXIT_CRITICAL(&lock);
 }
 
-static uint16_t *picture(int lines)
-{
-    return heap_caps_aligned_alloc(64, LCD_W * lines * 2, MALLOC_CAP_SPIRAM);
-}
+static uint16_t *picture_of(int w, int h) { return heap_caps_aligned_alloc(64, w * h * 2, MALLOC_CAP_SPIRAM); }
+static uint16_t *picture(int lines) { return picture_of(LCD_W, lines); }
 
 esp_err_t ui_init(i2c_master_bus_handle_t bus)
 {
@@ -231,8 +267,13 @@ esp_err_t ui_init(i2c_master_bus_handle_t bus)
     uint16_t *bar = picture(MENU_BAR_H), *page = picture(MENU_PAGE_H);
     files_t *files = heap_caps_calloc(1, sizeof *files, MALLOC_CAP_SPIRAM);
     snapshot = heap_caps_malloc(sizeof *snapshot, MALLOC_CAP_SPIRAM);
-    ESP_RETURN_ON_FALSE(image && bar && page && files && snapshot, ESP_ERR_NO_MEM, TAG, "no PSRAM for the menu");
+    stick = (gfx_t){ picture_of(PAD_SIZE, PAD_SIZE), PAD_SIZE, PAD_SIZE };
+    fire = (gfx_t){ picture_of(PAD_SIZE, PAD_SIZE), PAD_SIZE, PAD_SIZE };
+    ESP_RETURN_ON_FALSE(stick.px && fire.px && image && bar && page && files && snapshot, ESP_ERR_NO_MEM, TAG, "no PSRAM for the menu");
     gfx_init(font_bin);
+    joystick_init();
+    joystick_draw_stick(&stick, 0);
+    joystick_draw_fire(&fire, 0);
     menu_init(&menu, bar, page, files);
     check_card();
     for (int key = 0; key < KEYBOARD_ROWS * KEYBOARD_COLS; key++) draw_key(key, false);

@@ -166,6 +166,7 @@ static uint8_t port_in(z80_t *z, uint16_t a)
     spectrum_t *s = machine(z);
     io_start(z, a);
     io_end(z, a);
+    if (s->kempston >= 0 && !(a & 0xe0)) return s->kempston;
     if (a & 1) return floating_bus(s, z->t - 1);
     uint8_t v = 0xbf;
     if (s->out_fe & 0x10) v |= 0x40;    // no tape: EAR follows the loudspeaker (issue 3)
@@ -216,6 +217,7 @@ void spectrum_init(spectrum_t *s, const uint8_t *rom)
     }
     memset(s, 0, sizeof *s);
     s->rom = rom;
+    s->kempston = -1;
     s->sound_left = SAMPLE_UNITS;
     spectrum_reset(s);
 }

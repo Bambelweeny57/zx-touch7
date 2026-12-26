@@ -6,7 +6,7 @@
 //   state | screen         @d base64... lines, then @ok size crc: a .z80 file | 400 x 240, 4 bits a pixel
 //   lcd                    the same with the whole LCD: 800 x 480, RGB565
 //   keys k0 ... k7 frames  hold these (spectrum_t.keys)
-//   tap x y                a finger on the LCD for a moment
+//   tap x y ms             a finger on the LCD
 //   reset
 // Anything wrong: @error why
 #include "link.h"
@@ -131,8 +131,8 @@ static const char *command(const char *line)        // NULL: done, and answered 
         for (int i = 0; i < 8; i++) keys[i] = k[i] & 31;
         key_frames = n;
         if (!ask(KEYS)) return late;
-    } else if (sscanf(line, "tap %d %d", &x, &y) == 2) {
-        ui_tap(x, y);
+    } else if (sscanf(line, "tap %d %d %d", &x, &y, &n) == 3) {
+        ui_tap(x, y, n);
     } else if (!strcmp(line, "reset")) {
         if (!ask(RESET)) return late;
     } else if (!strcmp(line, "state")) {

@@ -25,6 +25,7 @@ typedef struct {
     // Keys down, as bits 0-4 of each half-row: 0 = CAPS SHIFT Z X C V, 1 = A-G, 2 = Q-T, 3 = 1-5,
     // 4 = 0-6, 5 = P-Y, 6 = ENTER L K J H, 7 = SPACE SYMBOL-SHIFT M N B
     uint8_t keys[8];
+    int kempston;                       // what its interface shows, 000FUDLR; -1: none is plugged in
     uint8_t border;
     uint8_t out_fe;                     // the last byte sent to the ULA: bit 4 loudspeaker, bit 3 MIC
     uint8_t flash_frames;
