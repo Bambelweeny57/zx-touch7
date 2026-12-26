@@ -28,19 +28,13 @@
 
 #define BOUNCE_LINES 10             // even, and must divide LCD_H; two such buffers in internal RAM
 
-#define SLIDER_GAP_LINES 20         // Spectrum lines of bottom border that go under the slider
-
 static const char *TAG = "display";
 static const uint32_t *volatile next_screen;    // to show from the next refresh
 static const uint32_t *shown;                   // being shown
 static TaskHandle_t volatile waiter;            // in display_show
 static uint32_t two_pixels[256][2];             // a byte of screen (2 pixels) as 4 LCD pixels
 static uint32_t draw_cycles;
-static const uint16_t *slider;
-static int slider_height;
-static volatile int next_slide;                 // LCD lines of it to show from the next refresh
-static int slide_top = LCD_H;                   // in this refresh: the LCD line it starts at
-static int picture_up;                          // and how far up the Spectrum's picture is, in its lines
+static display_panels_t next_panels, panels;    // from the next refresh, and in this one
 static portMUX_TYPE lock = portMUX_INITIALIZER_UNLOCKED;
 static display_stats_t stats = { .min_us = UINT32_MAX };
 
@@ -59,47 +53,68 @@ static bool IRAM_ATTR on_vsync(esp_lcd_panel_handle_t panel, const esp_lcd_rgb_p
     return false;
 }
 
+// The panel at LCD line y, and in *end the line after its last one; NULL: the Spectrum's picture
+static inline const uint16_t *panel_at(int y, int *end)
+{
+    if (y < panels.top_lines) {
+        *end = panels.top_lines;
+        return panels.top + y * LCD_W;
+    }
+    int bottom = LCD_H - panels.bottom_lines;
+    *end = y < bottom ? bottom : LCD_H;
+    return y < bottom ? NULL : panels.bottom + (y - bottom) * LCD_W;
+}
+
 // The driver wants the next BOUNCE_LINES lines, from pixel pos on
 static bool IRAM_ATTR on_bounce_empty(esp_lcd_panel_handle_t panel, void *buf, int pos, int bytes, void *ctx)
 {
     uint32_t start = esp_cpu_get_cycle_count();
     BaseType_t woken = pdFALSE;
-    if (pos == 0 && shown != next_screen) {
-        shown = next_screen;
-        if (waiter) vTaskNotifyGiveFromISR(waiter, &woken);
-    }
     if (pos == 0) {
-        slide_top = LCD_H - next_slide;
-        // All the way up, 4 lines of the bottom border stay in view under the picture
-        picture_up = next_slide ? (next_slide / 2 - (SLIDER_GAP_LINES * next_slide / slider_height)) : 0;
-    }
-    int y = pos / LCD_W;
-    const int end = y + bytes / (LCD_W * 2);
-    const uint8_t *in = (const uint8_t *)(shown + (y / 2 + picture_up) * SCREEN_LINE_WORDS);
-    uint32_t *out = buf;
-    for (; y < end && y < slide_top; y += 2) {
-        for (int i = 0; i < SCREEN_W / 2; i++) {
-            const uint32_t *p = two_pixels[*in++];
-            *out++ = p[0];
-            *out++ = p[1];
+        if (shown != next_screen) {
+            shown = next_screen;
+            if (waiter) vTaskNotifyGiveFromISR(waiter, &woken);
         }
-        memcpy(out, out - LCD_W / 2, LCD_W * 2);
-        out += LCD_W / 2;
+        portENTER_CRITICAL_ISR(&lock);
+        panels = next_panels;
+        portEXIT_CRITICAL_ISR(&lock);
     }
-    if (y < end) memcpy(out, slider + (y - slide_top) * LCD_W, (end - y) * LCD_W * 2);
-    if (end < LCD_H && end + BOUNCE_LINES > slide_top) {
-        // Have the cache fetch the next lines from PSRAM meanwhile
-        int from = end > slide_top ? end : slide_top;
-        Cache_Start_DCache_Preload((uint32_t)(slider + (from - slide_top) * LCD_W),
-                                   (end + BOUNCE_LINES - from) * LCD_W * 2, 0);
+    int y = pos / LCD_W, part_end;
+    const int end = y + bytes / (LCD_W * 2);
+    uint32_t *out = buf;
+    while (y < end) {
+        const uint16_t *from = panel_at(y, &part_end);
+        if (part_end > end) part_end = end;
+        if (from) {
+            memcpy(out, from, (part_end - y) * LCD_W * 2);
+            out += (part_end - y) * LCD_W / 2;
+            y = part_end;
+            continue;
+        }
+        const uint8_t *in = (const uint8_t *)(shown + (y / 2 + panels.picture_up) * SCREEN_LINE_WORDS);
+        for (; y < part_end; y += 2) {
+            for (int i = 0; i < SCREEN_W / 2; i++) {
+                const uint32_t *p = two_pixels[*in++];
+                *out++ = p[0];
+                *out++ = p[1];
+            }
+            memcpy(out, out - LCD_W / 2, LCD_W * 2);
+            out += LCD_W / 2;
+        }
+    }
+    if (end < LCD_H) {                          // have the cache fetch the next lines from PSRAM meanwhile
+        const uint16_t *from = panel_at(end, &part_end);
+        if (!from && part_end < end + BOUNCE_LINES) from = panel_at(y = part_end, &part_end);
+        int to = end + BOUNCE_LINES < part_end ? end + BOUNCE_LINES : part_end;
+        if (from) Cache_Start_DCache_Preload((uint32_t)from, (to - y) * LCD_W * 2, 0);
     }
     draw_cycles += esp_cpu_get_cycle_count() - start;
     return woken == pdTRUE;
 }
 
-static uint32_t lcd_pixel_twice(int c)          // 0-7 + 8 for BRIGHT; bits are G R B
+static uint32_t lcd_pixel_twice(int c, int white)   // 0-7 + 8 for BRIGHT; bits are G R B
 {
-    int v = c & 8 ? 0xff : 0xd7;
+    int v = c & 8 ? 0xff : white;
     uint32_t p = (c & 2 ? v >> 3 << 11 : 0) | (c & 4 ? v >> 2 << 5 : 0) | (c & 1 ? v >> 3 : 0);
     return p | p << 16;
 }
@@ -107,10 +122,7 @@ static uint32_t lcd_pixel_twice(int c)          // 0-7 + 8 for BRIGHT; bits are 
 esp_err_t display_init(const uint32_t *screen)
 {
     shown = next_screen = screen;
-    for (int v = 0; v < 256; v++) {
-        two_pixels[v][0] = lcd_pixel_twice(v & 15);
-        two_pixels[v][1] = lcd_pixel_twice(v >> 4);
-    }
+    display_set_white(0xd7);
 
     ESP_RETURN_ON_ERROR(expander_write(0, EXIO_LCD_RST | EXIO_BACKLIGHT), TAG, "reset");
     vTaskDelay(pdMS_TO_TICKS(20));
@@ -157,13 +169,20 @@ void display_show(const uint32_t *screen)
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
-void display_set_slider(const uint16_t *image, int height)
+void display_panels(const display_panels_t *p)
 {
-    slider = image;
-    slider_height = height;
+    portENTER_CRITICAL(&lock);
+    next_panels = *p;
+    portEXIT_CRITICAL(&lock);
 }
 
-void display_slide(int lines) { next_slide = slider ? lines & ~1 : 0; }
+void display_set_white(int level)
+{
+    for (int v = 0; v < 256; v++) {
+        two_pixels[v][0] = lcd_pixel_twice(v & 15, level);
+        two_pixels[v][1] = lcd_pixel_twice(v >> 4, level);
+    }
+}
 
 float display_nominal_hz(void) { return (float)PCLK_HZ / (H_TOTAL * V_TOTAL); }
 

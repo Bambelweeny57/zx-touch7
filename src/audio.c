@@ -15,6 +15,8 @@ static i2s_chan_handle_t tx;
 static volatile uint32_t sent;      // samples the DAC has taken
 static uint32_t written;            // and those queued, on the same count
 static uint32_t dry;
+static bool playing;
+static volatile int gain = 256;    // 256 = 1
 
 static bool IRAM_ATTR on_sent(i2s_chan_handle_t handle, i2s_event_data_t *event, void *ctx)
 {
@@ -51,10 +53,10 @@ static void queue(const int16_t *samples, int n)    // samples NULL: silence
     int16_t out[2 * 120];
     while (n > 0) {
         int now = n < 120 ? n : 120;
-        for (int i = 0; i < now; i++) out[2 * i] = out[2 * i + 1] = samples ? samples[i] : 0;
+        for (int i = 0; i < now; i++) out[2 * i] = out[2 * i + 1] = samples ? samples[i] * gain >> 8 : 0;
         size_t done = 0;
-        // There is always room: the queue holds a good deal more than SPARE and a frame
-        i2s_channel_write(tx, out, now * 4, &done, 10);
+        // For the Spectrum there is always room: the queue holds a good deal more than SPARE and a frame
+        i2s_channel_write(tx, out, now * 4, &done, 20);
         written += now;
         if (samples) samples += now;
         n -= now;
@@ -66,10 +68,26 @@ void audio_write(const int16_t *samples, int n)
     if (!tx) return;
     if ((int32_t)(written - sent) < LOW) {
         written = sent;
-        dry++;
+        if (playing) dry++;
+        playing = true;
         queue(NULL, SPARE);
     }
     queue(samples, n);
 }
 
-uint32_t audio_gaps(void) { return dry ? dry - 1 : 0; }
+void audio_tone(int hz, int ms)
+{
+    int16_t block[BUFFER_FRAMES];
+    const int half = AUDIO_RATE / hz / 2;
+    for (int n = 0, end = ms * (AUDIO_RATE / 1000); n < end;) {
+        for (int i = 0; i < BUFFER_FRAMES; i++, n++) block[i] = n >= end ? 0 : n / half & 1 ? -4000 : 4000;
+        audio_write(block, BUFFER_FRAMES);
+    }
+}
+
+// By squares, since ears hear it so. At 10 the beeper comes to about 16000 of 32767
+void audio_set_volume(int v) { gain = v * v * 256 / 49; }
+
+void audio_pause(void) { playing = false; }
+
+uint32_t audio_gaps(void) { return dry; }

@@ -4,30 +4,17 @@
     ~/.platformio/penv/Scripts/python.exe test/spectrum/run.py
 """
 import os
-import struct
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from ppm2png import png  # noqa: E402
+
 SRC = HERE.parents[1] / "components"
 OUT = HERE / "build"
 ZIG = os.environ.get("ZIG", "D:/Github/Tools/zig/ziglang/zig.exe")
-
-
-def png(ppm):
-    head, data = ppm.read_bytes().split(b"\n", 1)
-    w, h = map(int, head.split()[1:3])
-    rows = b"".join(b"\0" + data[y * w * 3:(y + 1) * w * 3] for y in range(h))
-
-    def chunk(kind, body):
-        return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
-    ppm.with_suffix(".png").write_bytes(
-        b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
-        + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
-    ppm.unlink()
-
 
 OUT.mkdir(exist_ok=True)
 exe = OUT / "spectrum_test.exe"

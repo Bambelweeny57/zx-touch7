@@ -1,0 +1,29 @@
+// The settings. To add one: a line in the enum, a line in the table in settings.c, and whoever
+// needs it calls setting(). The Settings screen shows it by itself.
+#pragma once
+#include <stdbool.h>
+
+typedef enum {
+    SET_VOLUME,
+    SET_WHITE,
+    SET_SPEED,
+    SETTINGS_COUNT
+} setting_id_t;
+
+typedef struct {
+    const char *key;                    // its name in the settings file: never change it
+    const char *name;                   // on the screen
+    const char *icon;                   // ICON_... of gfx.h
+    const char *const *choices;         // NULL: the numbers themselves
+    int count;                          // values are 0 to count - 1
+    int normal;                         // the default
+} setting_info_t;
+
+extern const setting_info_t settings_info[SETTINGS_COUNT];
+
+void settings_defaults(void);           // first: before that they are all 0
+int setting(setting_id_t id);
+void setting_set(setting_id_t id, int value);       // kept within its range
+void setting_text(setting_id_t id, char *out, int size);
+int setting_white(void);                // the white level as a brightness, 0-255
+unsigned settings_changes(void);        // goes up with every change
