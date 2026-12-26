@@ -1,0 +1,5 @@
+# Run the emulator from internal RAM instead of flash, its switch tables included
+[mapping:spectrum]
+archive: libspectrum.a
+entries:
+    * (noflash)

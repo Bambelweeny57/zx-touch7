@@ -28,3 +28,5 @@ managed_components/
 # The Z80 tests: other people's test suites (test/z80/run.py fetches them) and the PC build
 /test/z80/data/
 /test/z80/build/
+/test/spectrum/build/
+/test/keyboard/build/

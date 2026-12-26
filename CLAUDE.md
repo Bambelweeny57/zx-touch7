@@ -30,10 +30,10 @@ on a Waveshare 2.8" board: reuse what fits, e.g. its SSG emulation and `output`)
   We run it at 24 MHz with 936 x 512 total = **50.080 Hz, exactly a 48K Spectrum's rate** (128K:
   937 x 512 would be 50.027 for 50.021, not tried). PCLK must come from the 240 MHz PLL (/ 10); the
   driver's default 160 MHz does not divide to 24. Measured: 50.080 Hz, picture good.
-- LCD refresh cost (one frame buffer in PSRAM, two 10-line bounce buffers): 11.6% of core 0, up to
-  52 us at a time; core 1 0.4%. The driver preloads the cache, so the CPU does not wait for the
-  PSRAM, but the PSRAM is busy at least a quarter of the time: keep the Spectrum's RAM and ROMs in
-  internal RAM and the Z80 on core 1.
+- LCD refresh: no frame buffer. The interrupt on core 0 (`on_bounce_empty`) makes the picture from a
+  Spectrum screen (400 x 240, 4 bits, 48 KB in internal RAM, two of them) into the two 10-line bounce
+  buffers: 3.5 ms a frame, 17% of core 0. (An 800 x 480 frame buffer in PSRAM took 11.6%, but kept
+  the PSRAM busy at least a quarter of the time.)
 - Touch: GT911 on I2C SDA 8 / SCL 9, address 0x5D, IRQ GPIO 4.
 - CH422G I/O expander on the same I2C (answers at 0x20-0x27 and 0x30-0x3F):
   EXIO1 CTP_RST, EXIO2 DISP (backlight), EXIO3 LCD_RST, EXIO4 SD_CS, **EXIO5 USB_SEL**,
@@ -62,7 +62,7 @@ BOOT and tap RESET, or put the switch on UART1 and use COM15.
 PlatformIO + ESP-IDF 5.2.1 (espressif32@6.6.0), as vgm-soundcard and TouchDuino. Run pio from
 PowerShell. Tell the user before every upload.
 
-## Z80 core (`src/z80/`)
+## Z80 core (`components/z80/`)
 - `z80_core.h` is a template: the machine's .c file defines the memory, port and contention hooks and
   includes it, so they are compiled in without calls. No ESP32 code in it.
 - Exact T-state and address for every bus access and idle cycle, WZ and Q included, so contention only
@@ -72,12 +72,30 @@ PowerShell. Tell the user before every upload.
   All pass (2026-12-26). The suites are fetched into `test/z80/data/` (git-ignored, 1.4 GB).
 - PC compiler: Zig 0.13's clang in `D:/Github/Tools/zig` (this PC's Visual Studio has no Windows SDK).
 
+## 48K machine (`components/spectrum/`)
+- Also plain C: `test/spectrum/run.py` boots it on the PC, types a BASIC program, checks contention,
+  beam, FLASH and border timing, and saves its screens as PNGs in `test/spectrum/build/`.
+- Speed on the S3 (2026-12-26): 6.25 ms a frame waiting for a key in BASIC, of the 19.97 there are.
+- Runs on core 1 from internal RAM (`linker.lf`). It has to be a component for that: PlatformIO links
+  the files in `src/` directly, so linker fragments do not reach them.
+- `display_show` waits for the LCD to take the screen: that is what keeps the 50.080 Hz.
+- Not checked against real hardware or timing test programs yet: floating bus and border positions.
+
+## Touch keyboard
+- `src/keyboard.c`: fingers to key matrix, plain C; `test/keyboard/run.py` tests it on the PC by typing
+  into the emulated Spectrum. The user chose (2026-12-26) a keyboard that slides over the picture: a
+  tap shows it, a tap on the picture hides it, and the picture moves up to keep its last lines in view.
+- A shift tapped on its own latches for the next key; CAPS then SYMBOL gives E mode.
+- `src/keyboard.bin` is its picture, drawn by `tools/keyboard.py` (needs Pillow): run that after
+  changing legends or colours. PlatformIO needs it listed in platformio.ini and src/CMakeLists.txt.
+- `src/touch.c`: our own GT911 driver, polled every 5 ms on core 0 (`src/ui.c`).
+
 ## Plan
 - [x] Display: EXIO5 low, backlight and panel on, 800 x 480 RGB at 50.080 Hz
 - [x] I2S test tone through the PCM5102
-- [x] Z80 core (our own), tested on the PC; its speed on the S3 is not measured yet
-- [ ] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
-- [ ] Touch keyboard (GT911)
+- [x] Z80 core (our own), tested on the PC
+- [x] 48K machine: ULA, contended memory, interrupts, picture and border at 50 Hz
+- [x] Touch keyboard (GT911)
 - [ ] 128K: paging, AY-3-8912 (from vgm-soundcard's SSG), beeper + AY mixed to I2S
 - [ ] Load games from SD (.tap / .tzx / .z80 / .sna)
 

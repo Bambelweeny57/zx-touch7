@@ -4,6 +4,7 @@
 // I2C: CH422G expander, GT911 touch
 #define PIN_I2C_SDA     8
 #define PIN_I2C_SCL     9
+#define PIN_TOUCH_INT   4
 
 // LCD (ST7262), 16-bit parallel RGB565
 #define LCD_W           800
