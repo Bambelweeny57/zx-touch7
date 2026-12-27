@@ -200,4 +200,6 @@ must have no spaces. Manic Miner's are in `games/01 FAV/` (git-ignored), saved o
 
 ## Folders
 - `images/`: the user's photos for Claude to look at. Git-ignored (location data).
+- `docs/*.png`: the README's pictures, from the board's LCD (`tools/link.py lcd`). `banner.png` is drawn by
+  `tools/make_banner.py` (needs Pillow) around `keyboard-plus2.png`.
 - `docs/waveshare/`: Waveshare's schematic and demo code, git-ignored (not ours to publish).
