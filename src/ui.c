@@ -28,11 +28,10 @@
 #define TAPE_LIMIT  3000000
 #define HIDDEN_LINES 108    // of the Spectrum's picture, at the top, with the keyboard all the way up
 
-// keyboard.bin (tools/keyboard.py): 256 colours, then the picture, a byte a pixel
+// keyboard.bin and keyboard_plus2.bin (tools/keyboard.py): 256 colours, then the picture, a byte a pixel
 extern const uint8_t keyboard_bin[] asm("_binary_keyboard_bin_start");
+extern const uint8_t keyboard_plus2_bin[] asm("_binary_keyboard_plus2_bin_start");
 extern const uint8_t font_bin[] asm("_binary_font_bin_start");
-#define PALETTE ((const uint16_t *)keyboard_bin)
-#define PIXELS  (keyboard_bin + 512)
 
 static const char *TAG = "ui";
 static uint16_t *image;             // the keyboard as shown, in PSRAM
@@ -41,6 +40,7 @@ static uint8_t keys_now[8], keys_since[8];
 static int joystick_now, joystick_since;       // JOY_ bits
 static gfx_t stick, fire;           // the joystick's pads, in PSRAM
 static menu_t menu;
+static volatile bool machine_128;
 static volatile bool paused, reset, beep;
 static snapshot_t *snapshot;        // in PSRAM
 static volatile bool loaded;        // it is there for the Spectrum to take
@@ -58,16 +58,25 @@ static uint16_t lit(uint16_t c)     // half way to light blue
     return ((c >> 1) & 0x7bef) + ((0x5dff >> 1) & 0x7bef);
 }
 
-static void draw_key(int key, bool down)
+static void draw_key(int style, int key, bool down)
 {
-    int x0 = key % KEYBOARD_COLS * KEY_W, y0 = key / KEYBOARD_COLS * KEY_H;
-    for (int y = y0; y < y0 + KEY_H; y++) {
-        bool body = down && y - y0 >= 13 && y - y0 <= 51;       // not the words above and below it
-        for (int x = x0; x < x0 + KEY_W; x++) {
-            uint16_t c = PALETTE[PIXELS[y * KEYBOARD_W + x]];
-            image[y * KEYBOARD_W + x] = body && x - x0 >= 3 && x - x0 < KEY_W - 3 ? lit(c) : c;
+    const uint8_t *file = style == KEYBOARD_PLUS2 ? keyboard_plus2_bin : keyboard_bin, *pixels = file + 512;
+    const uint16_t *palette = (const uint16_t *)file;
+    const key_area_t a = keyboard_area(style, key);
+    for (int y = a.y; y < a.y + a.h; y++) {
+        // Light the key itself: on the 48K's not the words above and below it, on the +2's not the gaps
+        const bool body = down && (style == KEYBOARD_PLUS2 || (y - a.y >= 13 && y - a.y <= 51));
+        for (int x = a.x; x < a.x + a.w; x++) {
+            const uint8_t p = pixels[y * KEYBOARD_W + x];
+            const bool on = style == KEYBOARD_PLUS2 ? p != pixels[0] : x - a.x >= 3 && x - a.x < a.w - 3;
+            image[y * KEYBOARD_W + x] = body && on ? lit(palette[p]) : palette[p];
         }
     }
+}
+
+static void draw_keyboard(int style)
+{
+    for (int key = 0; key < keyboard_keys(style); key++) draw_key(style, key, false);
 }
 
 static void use_settings(void)
@@ -184,7 +193,7 @@ static void use_keys(const keyboard_t *k)
     press(k, 0);
     for (uint64_t changed = drawn ^ k->lit; changed; changed &= changed - 1) {
         int key = __builtin_ctzll(changed);
-        draw_key(key, k->lit >> key & 1);
+        draw_key(k->style, key, k->lit >> key & 1);
     }
     drawn = k->lit;
 }
@@ -224,6 +233,12 @@ static void ui_task(void *arg)
     enum { NOBODY, TO_MENU, TO_KEYBOARD, TO_JOYSTICK } touch = NOBODY;       // who has the fingers, until all are up
     unsigned changes = settings_changes();
     for (;;) {
+        const int style = machine_128 ? KEYBOARD_PLUS2 : KEYBOARD_48;
+        if (k.style != style) {
+            k = (keyboard_t){ .shown = k.shown, .style = style };
+            use_keys(&k);                       // lets go of what was down
+            draw_keyboard(style);
+        }
         touch_point_t points[TOUCH_MAX];
         int n = touch_read(points);
         if (tap_polls > 0) {
@@ -291,6 +306,8 @@ tape_t *ui_take_tape(void)
     return t;
 }
 
+void ui_set_machine(bool is_128) { machine_128 = is_128; }
+
 bool ui_take_reset(void) { return take(&reset); }
 
 void ui_get_keys(uint8_t keys[8], int *kempston)
@@ -328,7 +345,7 @@ esp_err_t ui_init(i2c_master_bus_handle_t bus)
     menu_init(&menu, bar, page, files);
     check_card();
     joystick_draw_fire(&fire, 0);
-    for (int key = 0; key < KEYBOARD_ROWS * KEYBOARD_COLS; key++) draw_key(key, false);
+    draw_keyboard(KEYBOARD_48);
     xTaskCreatePinnedToCore(ui_task, "ui", 8192, NULL, 4, NULL, 0);
     return ESP_OK;
 }

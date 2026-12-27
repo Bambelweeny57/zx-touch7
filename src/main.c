@@ -139,6 +139,7 @@ static void spectrum_task(void *arg)
         static bool was_128;
         if (s->is_128 != was_128) ESP_LOGI(TAG, "now a %s", s->is_128 ? "128K" : "48K");
         was_128 = s->is_128;
+        ui_set_machine(s->is_128);
         if (hurry) skip_frames(s);
         int64_t start = esp_timer_get_time();
         spectrum_frame(s, screens[back]);

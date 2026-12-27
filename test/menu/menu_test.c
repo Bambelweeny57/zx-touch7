@@ -117,7 +117,8 @@ int main(int argc, char **argv)
     tap(600, ROW_Y(6));
     tap(12 + 7 * 78 + 30, 100 + 3 * 84 + 30);
     check("M", m.view == MENU_SETTINGS && setting(SET_KEY_FIRE) == 37, 1);
-    tap(560, 445);
+    tap(700, 445);
+    check("Back, where More was", m.page_n, 0);
     down(MORE_X, ROW_Y(1));
     save("settings_changed.ppm", &m.page);
     up();
