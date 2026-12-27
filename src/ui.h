@@ -20,4 +20,5 @@ const snapshot_t *ui_take_snapshot(void);   // once after a snapshot was loaded,
 // Load a file from the card, as if it was chosen on the Games page. Says what is wrong, or NULL
 const char *ui_load(const char *path);
 void ui_tap(int x, int y, int ms);     // as if a finger touched the LCD there
+void ui_set_machine(bool is_128);      // which it is now: a 128K gets the +2's keyboard
 bool ui_take_reset(void);   // true once after Reset

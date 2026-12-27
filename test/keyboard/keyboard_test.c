@@ -49,6 +49,89 @@ static void tap(int key)
     frames(5);
 }
 
+// ---- The +2's keyboard
+
+static touch_point_t middle(int id, int key)
+{
+    const key_area_t a = keyboard_area(KEYBOARD_PLUS2, key);
+    return (touch_point_t){ id, a.x + a.w / 2, KEYBOARD_TOP + a.y + a.h / 2 };
+}
+
+static void tap2(int key)
+{
+    touch1(middle(next_id++, key));
+    frames(5);
+    none();
+    frames(5);
+}
+
+// Its keys by number, in the order of the table in keyboard.c
+enum { P_TRUE, P_INV, P_1, P_0 = 11, P_BREAK, P_DELETE, P_GRAPH, P_Q, P_E = 17, P_R, P_O = 23, P_P, P_ENTER_UP, P_EXTEND, P_EDIT, P_A,
+       P_D = 30, P_L = 36, P_ENTER, P_CAPS, P_CAPS_LOCK, P_Z, P_B = 44, P_M = 46, P_STOP, P_CAPS_RIGHT, P_SYM, P_SEMICOLON, P_QUOTE,
+       P_LEFT, P_RIGHT, P_SPACE, P_UP, P_DOWN, P_COMMA, P_SYM_RIGHT };
+
+static void plus2(void)
+{
+    k = (keyboard_t){ .shown = true, .style = KEYBOARD_PLUS2 };
+    int badly = 0;
+    for (int y = 0; y < KEYBOARD_H; y++)
+        for (int x = 0; x < KEYBOARD_W; x++) {
+            int n = 0;
+            for (int key = 0; key < keyboard_keys(KEYBOARD_PLUS2); key++) {
+                const key_area_t a = keyboard_area(KEYBOARD_PLUS2, key);
+                n += x >= a.x && x < a.x + a.w && y >= a.y && y < a.y + a.h;
+            }
+            badly += n != 1;
+        }
+    check("+2: one key everywhere", badly, 0);
+
+    // What the extra keys press, as numbers of the 48K's
+    static const struct { const char *what; int key, a, b; } extra[] = {
+        { "TRUE VIDEO", P_TRUE, CAPS, 2 }, { "INV VIDEO", P_INV, CAPS, 3 }, { "1", P_1, 0, 0 }, { "0", P_0, 9, 9 }, { "BREAK", P_BREAK, CAPS, 39 },
+        { "DELETE", P_DELETE, CAPS, 9 }, { "GRAPH", P_GRAPH, CAPS, 8 }, { "Q", P_Q, 10, 10 }, { "P", P_P, 19, 19 },
+        { "ENTER, upper half", P_ENTER_UP, 29, 29 }, { "EXTEND MODE", P_EXTEND, CAPS, SYM }, { "EDIT", P_EDIT, CAPS, 0 },
+        { "A", P_A, 20, 20 }, { "L", P_L, 28, 28 }, { "ENTER", P_ENTER, 29, 29 }, { "CAPS SHIFT", P_CAPS, CAPS, CAPS },
+        { "CAPS LOCK", P_CAPS_LOCK, CAPS, 1 }, { "Z", P_Z, 31, 31 }, { "M", P_M, 37, 37 }, { ".", P_STOP, SYM, 37 },
+        { "CAPS SHIFT, right", P_CAPS_RIGHT, CAPS, CAPS }, { "SYMB SHIFT", P_SYM, SYM, SYM }, { ";", P_SEMICOLON, SYM, 18 },
+        { "quote", P_QUOTE, SYM, 19 }, { "left", P_LEFT, CAPS, 4 }, { "right", P_RIGHT, CAPS, 7 }, { "SPACE", P_SPACE, 39, 39 },
+        { "up", P_UP, CAPS, 6 }, { "down", P_DOWN, CAPS, 5 }, { "comma", P_COMMA, SYM, 36 }, { "SYMB SHIFT, right", P_SYM_RIGHT, SYM, SYM },
+    };
+    for (unsigned i = 0; i < sizeof extra / sizeof *extra; i++) {
+        uint8_t want[8] = { 0 };
+        keyboard_press(want, extra[i].a);
+        keyboard_press(want, extra[i].b);
+        touch1(middle(1, extra[i].key));
+        check(extra[i].what, memcmp(k.matrix, want, 8), 0);
+        none();
+        k.latched = 0;
+        none();
+        check("  up again", keys_down(), 0);
+    }
+    check("both halves of ENTER light", (touch1(middle(1, P_ENTER)), k.lit == (1ull << P_ENTER | 1ull << P_ENTER_UP)), 1);
+    none();
+    touch1(middle(1, P_CAPS_RIGHT));
+    none();
+    check("a tapped shift: both light", k.lit == (1ull << P_CAPS | 1ull << P_CAPS_RIGHT), 1);
+    touch1(middle(1, P_A));
+    check("and goes down with the next key", k.matrix[0] << 4 | k.matrix[1], 0x11);
+    none();
+    check("then off", k.lit != 0, 0);
+
+    // 128K: down in the menu to 128 BASIC, and a program there, a letter at a time
+    new_machine(&s, true);
+    frames(120);
+    tap2(P_DOWN);
+    tap2(P_ENTER);
+    frames(50);
+    static const int program[] = { P_1, P_0, P_B, P_O, P_R, P_D, P_E, P_E, P_DELETE, P_R, P_SPACE, P_1, P_ENTER, P_R, P_Q + 6, P_M - 1, P_ENTER_UP };
+    for (unsigned i = 0; i < sizeof program / sizeof *program; i++) {
+        tap2(program[i]);
+        frames(program[i] == P_ENTER ? 40 : 6);              // the editor is busy after a line
+    }
+    frames(50);
+    check("128 BASIC: 10 border 1, run", s.border, 1);
+}
+
 int main(void)
 {
     // Show and hide
@@ -131,6 +214,7 @@ int main(void)
     tap(SYM);
     check("E mode", ram[0x5c41 - 0x4000], 1);
 
+    plus2();
     printf("keyboard: %d checks, %d failed\n", count, failed);
     return failed != 0;
 }

@@ -59,6 +59,8 @@ Flash and console: the native USB, COM14 (opening the port resets the board). If
 BOOT and tap RESET, or put the switch on UART1 and use COM15.
 
 ## Build
+The firmware fills 91% of its 1 MB partition (2026-12-27): a larger one is needed before much more goes in.
+
 PlatformIO + ESP-IDF 5.2.1 (espressif32@6.6.0), as vgm-soundcard and TouchDuino. Run pio from
 PowerShell. Tell the user before every upload.
 
@@ -105,8 +107,11 @@ PowerShell. Tell the user before every upload.
   into the emulated Spectrum. The user chose (2026-12-26) a keyboard that slides over the picture: the
   menu bar shows it, a tap on the picture hides it, and the picture moves up to keep its last lines in view.
 - A shift tapped on its own latches for the next key; CAPS then SYMBOL gives E mode.
-- `src/keyboard.bin` is its picture, drawn by `tools/keyboard.py` (needs Pillow): run that after
-  changing legends or colours. PlatformIO needs it listed in platformio.ini and src/CMakeLists.txt.
+- Two of them: the 48K's 40 keys, and on a 128K the grey +2's 58 (user, 2026-12-27), by the machine that is running
+  (`ui_set_machine`). The +2's layout is the table `plus2` in `keyboard.c`; each key presses one or two of the 48K's, as its
+  own membrane does. Its look and legends are after a photo of a real one: no keywords except LOAD, CODE and RUN.
+- `src/keyboard.bin` and `keyboard_plus2.bin` are the pictures, drawn by `tools/keyboard.py` (needs Pillow; it reads that
+  table): run it after changing legends, colours or the table. PlatformIO needs them listed in platformio.ini and src/CMakeLists.txt.
 - `src/touch.c`: our own GT911 driver, polled every 5 ms on core 0 (`src/ui.c`).
 
 ## Menu and settings

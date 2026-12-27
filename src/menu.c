@@ -63,7 +63,8 @@ static bool key_row(const menu_t *m, int row)        // one wide button instead 
 
 static rect_t button_rect(const menu_t *m, int b)
 {
-    rect_t r = page_rect(b);
+    // On the last page Back is where More was: the same spot goes there and back
+    rect_t r = page_rect(b == PREVIOUS && m->page_n == PAGES - 1 ? NEXT : b);
     if (b < 2 * ROWS && key_row(m, b / 2)) r.w = 368;
     return r;
 }
